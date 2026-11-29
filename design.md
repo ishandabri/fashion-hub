@@ -6,6 +6,8 @@ Minimal, light, neutral, content-first, and editorial. Use whitespace, subtle gr
 
 Dashboard visual rule: right-align the compact month control in the title row, then use two summary KPI cards, a compact four-cell inventory-ageing value strip, and a fixed-height vertical bar chart for the 12-month net-operating-profit trend. Reuse semantic financial tokens for chart states and keep all visualizations compact on mobile.
 
+Dashboard amount display uses whole rupees through ₹1,000 and two-decimal Indian compact units above ₹1,000; the ageing strip uses neutral, warning, and negative semantic bars by age.
+
 ## Foundation
 
 Inventory correction history uses the existing edit dialog. Sales and expense edit dialogs use the same History replacement pattern with field-level audit changes. Every expense is entered manually; there are no recurring-expense controls. A compact History action replaces the dialog body with a read-only timeline; purchase corrections show the corrected and previous purchase values, with no notes field. Saving a changed purchase date or cost shows a clear inline historical-report warning. Inventory archival, sales deletion, and expense deletion are confirmed inline in their existing edit modal. Modal dismissal uses only the top-right X; Back to edit is in-modal navigation.

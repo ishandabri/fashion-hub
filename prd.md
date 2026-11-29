@@ -71,6 +71,8 @@ Also show a monthly P&L statement, a provisional indicator for the current month
 
 ## INR formatting
 
+Dashboard amounts use a dashboard-only compact display rule: whole rupees at or below ₹1,000, and exactly two decimal places with Indian units above ₹1,000 (for example, ₹1,010 displays as ₹1.01K). Inputs remain whole rupees; paise are only an internal representation.
+
 Create shared exact-value utilities: `formatINR`, `formatCompactINR`, `formatPercentage`, and `formatIndianNumber`. Display with `Intl.NumberFormat("en-IN")`, rupee symbol, Indian digit grouping, and zero decimal places. Compact units are K, L, and Cr only, with safe boundary promotion and correct handling of zero, negatives, nulls, invalid values, and large amounts.
 
 ## Technical architecture

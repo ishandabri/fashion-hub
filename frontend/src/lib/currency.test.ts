@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatCompactINR, formatINR, formatIndianNumber, formatPercentage, MAX_SAFE_PAISE, toPaise } from "./currency-display";
+import { formatCompactINR, formatDashboardINR, formatINR, formatIndianNumber, formatPercentage, MAX_SAFE_PAISE, toPaise } from "./currency-display";
 
 describe("currency utilities", () => {
   it("converts rupee input to paise exactly", () => {
@@ -24,6 +24,17 @@ describe("currency utilities", () => {
     expect(formatCompactINR(999500000)).toBe("₹1 Cr");
     expect(formatCompactINR(-1250000)).toBe("₹-13 K");
     expect(MAX_SAFE_PAISE).toBe(Number.MAX_SAFE_INTEGER);
+  });
+
+  it("formats dashboard amounts with two-decimal Indian compact units above 1000 rupees", () => {
+    expect(formatDashboardINR(100000)).toBe("\u20b91,000");
+    expect(formatDashboardINR(101000)).toBe("\u20b91.01K");
+    expect(formatDashboardINR(1250000)).toBe("\u20b912.50K");
+    expect(formatDashboardINR(10000000)).toBe("\u20b91.00L");
+    expect(formatDashboardINR(1000000000)).toBe("\u20b91.00Cr");
+    expect(formatDashboardINR(100000)).not.toBe("\u20b91.00K");
+    expect(formatDashboardINR(-101000)).toBe("\u20b9-1.01K");
+    expect(formatDashboardINR(null)).toBe("\u2014");
   });
 
   it("formats Indian numbers", () => expect(formatIndianNumber(1250000)).toBe("12,50,000"));

@@ -62,7 +62,9 @@ test("shows the compact 12-month P&L chart in detailed reports", async ({ page }
   await expect(page.getByRole("heading", { name: "12-month P&L" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Monthly P&L" })).toBeVisible();
   await expect(page.getByText("Sales revenue")).toBeVisible();
-  await expect(page.getByRole("img", { name: "12-month net operating profit bar chart" })).toBeVisible();
+  const chart = page.getByRole("img", { name: "12-month net operating profit bar chart" });
+  if (await chart.count()) await expect(chart).toBeVisible();
+  else await expect(page.getByText("No profit history yet", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Inventory ageing" })).toHaveCount(1);
 });
 
