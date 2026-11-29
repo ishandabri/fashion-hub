@@ -87,6 +87,8 @@ export function InventoryPage({ online }: { online: boolean }) {
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [previewBusy, setPreviewBusy] = useState(false);
   const loadMoreRef = useRef<HTMLDivElement>(null);
+  const codeRef = useRef<HTMLInputElement>(null);
+  const priceRef = useRef<HTMLInputElement>(null);
   const qc = useQueryClient();
   useEffect(() => {
     const t = window.setTimeout(() => setSearch(searchInput.trim()), 250);
@@ -138,6 +140,7 @@ export function InventoryPage({ online }: { online: boolean }) {
     onSuccess: () => {
       setCode("");
       setPrice("");
+      window.requestAnimationFrame(() => codeRef.current?.focus());
       qc.invalidateQueries({ queryKey: ["inventory"] });
       toast.success("Inventory item added");
     },
@@ -279,6 +282,11 @@ export function InventoryPage({ online }: { online: boolean }) {
         className="card form inventory-entry"
         onSubmit={(e) => {
           e.preventDefault();
+          if (!/^[1-9]\d*$/.test(price)) {
+            toast.error("Enter a positive whole-rupee price");
+            priceRef.current?.focus();
+            return;
+          }
           if (online) save.mutate();
         }}
       >
@@ -286,8 +294,35 @@ export function InventoryPage({ online }: { online: boolean }) {
         <label>
           Item code
           <input
+            ref={codeRef}
             value={code}
-            onChange={(e) => setCode(e.target.value)}
+            onChange={(e) => setCode(e.target.value.replace(/\s/g, ""))}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                priceRef.current?.focus();
+              }
+            }}
+            autoCapitalize="characters"
+            required
+          />
+        </label>
+        <label>
+          Purchase price
+          <input
+            ref={priceRef}
+            type="text"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            value={price}
+            onChange={(e) => setPrice(e.target.value.replace(/[^0-9]/g, ""))}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                e.currentTarget.form?.requestSubmit();
+              }
+            }}
+            placeholder="Whole rupees"
             required
           />
         </label>
@@ -297,16 +332,6 @@ export function InventoryPage({ online }: { online: boolean }) {
             type="date"
             value={date}
             onChange={(e) => setDate(e.target.value)}
-            required
-          />
-        </label>
-        <label>
-          Purchase price
-          <input
-            inputMode="numeric"
-            value={price}
-            onChange={(e) => setPrice(e.target.value)}
-            placeholder="0"
             required
           />
         </label>
@@ -546,6 +571,10 @@ export function InventoryPage({ online }: { online: boolean }) {
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!online) return;
+                if (!/^[1-9]\d*$/.test(price)) {
+                  toast.error("Enter a positive whole-rupee price");
+                  return;
+                }
                 if (!correctionConfirm && (date !== editing.purchase_date || toPaise(price) !== editing.purchase_price_paise)) {
                   setCorrectionConfirm(true);
                   return;
@@ -553,9 +582,9 @@ export function InventoryPage({ online }: { online: boolean }) {
                 update.mutate();
               }}
             >
-              <label>Item code<input value={code} onChange={(e) => setCode(e.target.value)} required /></label>
+              <label>Item code<input value={code} onChange={(e) => setCode(e.target.value.replace(/\s/g, ""))} required /></label>
               <label>Purchase date<input type="date" value={date} onChange={(e) => setDate(e.target.value)} required /></label>
-              <label>Purchase price<input inputMode="numeric" value={price} onChange={(e) => setPrice(e.target.value)} required /></label>
+              <label>Purchase price<input type="text" inputMode="numeric" pattern="[0-9]*" value={price} onChange={(e) => setPrice(e.target.value.replace(/[^0-9]/g, ""))} required /></label>
               {correctionConfirm && <p className="warning-panel" role="status"><AlertCircle size={16} /><span><strong>Historical correction</strong><br />This may affect an earlier report. The original purchase record will be preserved.</span></p>}
               {archiveConfirm && <p className="warning-panel" role="alert"><strong>Archive this entry?</strong><br />It will leave active inventory and reports, while its history remains preserved.</p>}
               {update.error && <p className="error" role="alert">{(update.error as Error).message}</p>}

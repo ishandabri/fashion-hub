@@ -170,6 +170,28 @@ test("validates the inventory entry flow", async ({ page }) => {
   await expect(page.locator(".list-button").filter({ hasText: itemCode })).toBeVisible();
 });
 
+test("supports rapid inventory entry from the keyboard", async ({ page }) => {
+  await page.getByRole("link", { name: "Inventory" }).click();
+  const itemCode = `RAPID ${Date.now()}`;
+  const code = page.getByRole("textbox", { name: "Item code" });
+  const price = page.getByRole("textbox", { name: "Purchase price" });
+  const date = page.getByLabel("Purchase date");
+  const initialDate = await date.inputValue();
+
+  await code.fill(itemCode);
+  await code.press("Enter");
+  await expect(price).toBeFocused();
+  await price.fill("500");
+  await price.press("Enter");
+
+  await page.getByRole("textbox", { name: "Search" }).fill(itemCode.replace(/\s/g, ""));
+  await expect(page.locator(".list-button").filter({ hasText: itemCode.replace(/\s/g, "") })).toBeVisible();
+  await expect(code).toHaveValue("");
+  await expect(price).toHaveValue("");
+  await expect(date).toHaveValue(initialDate);
+  await expect(code).toBeFocused();
+});
+
 test("opens inventory purchase history without a blank modal", async ({ page }) => {
   await page.getByRole("link", { name: "Inventory" }).click();
   const itemCode = `HISTORY-${Date.now()}`;

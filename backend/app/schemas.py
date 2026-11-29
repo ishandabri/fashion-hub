@@ -1,10 +1,21 @@
 from datetime import date, datetime
+import re
 from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 MAX_SAFE_PAISE = 9_007_199_254_740_991
+
+
+def normalize_item_code(value: str) -> str:
+    """Remove speech/paste whitespace while preserving the entered casing."""
+    if not isinstance(value, str):
+        raise ValueError("Item code is required")
+    normalized = re.sub(r"\s+", "", value)
+    if not normalized:
+        raise ValueError("Item code is required")
+    return normalized
 
 
 class ClientEvent(BaseModel):
@@ -46,14 +57,11 @@ class DailySaleResponse(DailySaleCreate):
 class InventoryCreate(BaseModel):
     item_code: str = Field(min_length=1, max_length=120)
     purchase_date: date
-    purchase_price_paise: int = Field(ge=0, le=MAX_SAFE_PAISE)
-    @field_validator("item_code")
+    purchase_price_paise: int = Field(gt=0, le=MAX_SAFE_PAISE)
+    @field_validator("item_code", mode="before")
     @classmethod
     def normalize_code(cls, value: str) -> str:
-        value = " ".join(value.split()).strip()
-        if not value:
-            raise ValueError("Item code is required")
-        return value
+        return normalize_item_code(value)
 
 
 class InventoryUpdate(InventoryCreate):

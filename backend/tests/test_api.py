@@ -52,7 +52,7 @@ def test_sales_and_expense_history_and_archived_filters():
 def test_inventory_purchase_sale_return():
     with TestClient(app) as client:
         login(client)
-        purchase = client.post("/api/v1/inventory", json={"item_code": "  SHIRT-001  ", "purchase_date": "2026-11-01", "purchase_price_paise": 50000})
+        purchase = client.post("/api/v1/inventory", json={"item_code": " S H I R T-001 ", "purchase_date": "2026-11-01", "purchase_price_paise": 50000})
         assert purchase.status_code == 201
         item = purchase.json()
         assert item["item_code"] == "SHIRT-001"
@@ -62,6 +62,13 @@ def test_inventory_purchase_sale_return():
         returned = client.post(f"/api/v1/inventory/{item['id']}/return", json={"return_date": "2026-11-15", "reason": "Customer return"})
         assert returned.status_code == 200
         assert returned.json()["current_status"] == "IN_STOCK"
+
+
+def test_inventory_rejects_zero_purchase_price():
+    with TestClient(app) as client:
+        login(client)
+        response = client.post("/api/v1/inventory", json={"item_code": "ZERO-PRICE", "purchase_date": "2026-11-01", "purchase_price_paise": 0})
+        assert response.status_code == 422
 
 
 def test_inventory_date_rules():

@@ -31,6 +31,7 @@ from .schemas import (
     InventoryPage,
     InventoryResponse,
     InventoryHistoryResponse,
+    normalize_item_code,
     LoginRequest,
     ReturnRequest,
     ReverseSaleRequest,
@@ -409,7 +410,7 @@ def list_inventory(
     query = select(InventoryItem).where(InventoryItem.archived_at.is_not(None) if archived else InventoryItem.archived_at.is_(None)).order_by(InventoryItem.purchase_date.desc(), InventoryItem.id.desc())
     if status_filter:
         query = query.where(InventoryItem.current_status == status_filter)
-    normalized_search = " ".join(search.split()).casefold() if search else ""
+    normalized_search = normalize_item_code(search).casefold() if search and search.strip() else ""
     if normalized_search:
         query = query.where(InventoryItem.item_code_normalized.startswith(normalized_search))
     if cursor:
@@ -437,7 +438,7 @@ def list_inventory(
 def create_inventory(payload: InventoryCreate, db: Session = Depends(get_db), user: User = Depends(current_user)):
     if payload.purchase_date > business_today():
         raise HTTPException(status_code=422, detail="Purchase date cannot be in the future")
-    normalized = payload.item_code.lower()
+    normalized = payload.item_code.casefold()
     if db.scalar(select(InventoryItem).where(InventoryItem.item_code_normalized == normalized)):
         raise HTTPException(status_code=409, detail="Item code already exists")
     item = InventoryItem(**payload.model_dump(), item_code_normalized=normalized)
@@ -524,7 +525,7 @@ def update_inventory(item_id: UUID, payload: InventoryUpdate, db: Session = Depe
         raise HTTPException(status_code=409, detail="Inventory item changed elsewhere")
     if payload.purchase_date > business_today():
         raise HTTPException(status_code=422, detail="Purchase date cannot be in the future")
-    normalized = payload.item_code.lower()
+    normalized = payload.item_code.casefold()
     duplicate = db.scalar(select(InventoryItem).where(InventoryItem.item_code_normalized == normalized, InventoryItem.id != item.id, InventoryItem.archived_at.is_(None)))
     if duplicate:
         raise HTTPException(status_code=409, detail="Item code already exists")
@@ -646,7 +647,7 @@ def preview_inventory_import(file: UploadFile, db: Session = Depends(get_db), _u
 
 
 def validate_import_row(row: dict, existing: set[str], seen: set[str]) -> tuple[str, date, int, str, date | None]:
-    code = " ".join(str(row.get("item_code") or "").split())
+    code = normalize_item_code(str(row.get("item_code") or ""))
     normalized = code.casefold()
     if not normalized:
         raise ValueError("item_code is required")
@@ -657,8 +658,8 @@ def validate_import_row(row: dict, existing: set[str], seen: set[str]) -> tuple[
         price = int(str(row.get("purchase_price_paise") or ""))
     except (ValueError, TypeError):
         raise ValueError("Valid purchase_date and integer purchase_price_paise are required") from None
-    if price < 0 or purchase_date > business_today():
-        raise ValueError("Purchase date cannot be in the future and price cannot be negative")
+    if price <= 0 or purchase_date > business_today():
+        raise ValueError("Purchase date cannot be in the future and price must be positive")
     status_value = str(row.get("status") or "IN_STOCK")
     if status_value not in {InventoryStatus.IN_STOCK, InventoryStatus.SOLD}:
         raise ValueError("status must be IN_STOCK or SOLD")

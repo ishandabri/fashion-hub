@@ -28,7 +28,7 @@ Record each expense when it occurs with date, category, description, and amount 
 
 ### Inventory
 
-Every physical item has a unique, case-insensitive normalized item code, purchase date, and purchase cost. Do not add notes, quantity, selling price, product metadata, or categories in v1.
+Every physical item has a unique item code containing no whitespace, purchase date, and purchase cost. Item codes are case-insensitive: whitespace is removed before validation, storage, uniqueness checks, search, and import so speech-to-text or pasted spaces cannot create a different code. Do not add notes, quantity, selling price, product metadata, or categories in v1.
 
 Statuses are `IN_STOCK` and `SOLD`, backed by an immutable event history. Events include `PURCHASED`, `SOLD`, `SALE_REVERSED`, `RETURNED`, and `CORRECTION`.
 
@@ -39,6 +39,8 @@ Support CSV import with validation, duplicate detection, preview, row errors, tr
 Inventory purchase date and cost corrections require explicit confirmation. The original purchase values remain immutable in purchase revision history, and confirmed corrections intentionally restate affected historical reports. Existing items receive a baseline revision from their current stored values during migration. The existing inventory edit dialog provides a read-only History view.
 
 Inventory entries can be archived from the existing edit dialog. Archival removes the item from active inventory, exports, and reports while preserving the item, event history, purchase revisions, and audit record. Sales and expenses use the same single-modal edit workflow; destructive confirmations remain inline rather than opening a second confirmation modal.
+
+Manual inventory entry is optimized for repeated batch entry using the existing fields: item-code Next moves to purchase price, and price Done/Enter submits the item. The purchase date remains after save while code and price clear and focus returns to item code. Manual purchase prices are positive whole rupees only; paise remain an internal integer-paise representation.
 
 Sales and expenses expose field-level audit History from their edit dialogs and provide Active/Archived list filters. Archived entries remain excluded from active reports and open as read-only History views.
 

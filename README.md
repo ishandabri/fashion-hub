@@ -99,3 +99,8 @@ The systemd service expects the application at `/home/ishan/projects/fashion-hub
 ## Current implementation status
 
 The repository includes the initial runnable foundation, authentication bootstrap, daily sales, manual expenses, inventory add/sell/return flows, dashboard basics, PWA metadata, Docker configuration, and systemd backup/restore-verification units. Historical reporting, import/export, and expanded test coverage remain next implementation phases.
+## Verification flow
+
+For frontend changes, use the repository's installed dependencies when the package manager command is unavailable: run `npm run build --prefix frontend` and `npm test --prefix frontend`. For browser validation, rebuild and start the local stack with `docker compose up -d --build`, wait for `docker compose ps` to show both services healthy/running, then run the focused Playwright project with `npm run test:e2e --prefix frontend -- --project=chromium --grep "<flow>"` (and the mobile project when the change is responsive).
+
+When validating inventory records, do not assume a newly created item appears in the first 25 rows: inventory uses cursor pagination. Search for the deterministic test code before asserting the row. If a stack or browser check cannot run, report the exact command and reason rather than treating it as passed.

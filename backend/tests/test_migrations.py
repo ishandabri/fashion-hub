@@ -66,3 +66,26 @@ def test_legacy_archival_schema_migrates_with_archived_by_foreign_key(tmp_path: 
     with sqlite3.connect(database) as connection:
         foreign_keys = connection.execute("PRAGMA foreign_key_list(inventory_items)").fetchall()
     assert any(row[2] == "users" and row[3] == "archived_by" for row in foreign_keys)
+
+
+def test_inventory_code_migration_removes_whitespace_and_preserves_history_tables(tmp_path: Path):
+    database = tmp_path / "codes.db"
+    environment = os.environ.copy()
+    environment["DATABASE_URL"] = f"sqlite:///{database.as_posix()}"
+    subprocess.run(
+        [sys.executable, "-m", "alembic", "-c", "alembic.ini", "upgrade", "20261129_08_inventory_archived_by_fk"],
+        cwd=Path(__file__).parents[1], env=environment, check=True, capture_output=True, text=True,
+    )
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            "INSERT INTO inventory_items (id, item_code, item_code_normalized, purchase_date, purchase_price_paise, current_status, version) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            ("a" * 32, " A B C-001 ", " a b c-001 ", "2026-11-01", 10000, "IN_STOCK", 1),
+        )
+        connection.commit()
+    subprocess.run(
+        [sys.executable, "-m", "alembic", "-c", "alembic.ini", "upgrade", "head"],
+        cwd=Path(__file__).parents[1], env=environment, check=True, capture_output=True, text=True,
+    )
+    with sqlite3.connect(database) as connection:
+        row = connection.execute("SELECT item_code, item_code_normalized FROM inventory_items WHERE id = ?", ("a" * 32,)).fetchone()
+        assert row == ("ABC-001", "abc-001")

@@ -17,7 +17,7 @@ Dashboard hierarchy: keep the month control right-aligned in the Dashboard title
 ## Core flows
 
 - Daily sales: date and total amount; default to today in Asia/Kolkata; one record per date; edit existing dates instead of duplicating.
-- Inventory: rapid three-field item entry; preserve the last purchase date after save; never repeat purchase price automatically.
+- Inventory: rapid three-field item entry; preserve the last purchase date after save; never repeat purchase price automatically. Item codes contain no whitespace and are case-insensitive; remove whitespace from speech or pasted input before validation. Use the keyboard loop `item code → Next → whole-rupee price → Done/Enter`; save without requiring the user to tap the Add item button, then clear code and price and focus item code again.
 - Inventory search: place an item-code search field at the top of the page, search as typed with a short debounce, show prefix matches from the server, and append additional records automatically as the user scrolls. Use loading, empty, no-match, and error states.
 - Inventory toolbar: keep Search, Status, Import, and Export together in one desktop row. Import opens a file-selection dialog with Browse; Preview validates the CSV and shows row-level results before any commit.
 - Mark sold: confirm item details and sale date; validate chronology; never create revenue automatically.
