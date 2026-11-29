@@ -57,3 +57,6 @@ Use shadcn primitives such as Button, Card, Input, Label, Select, Tabs, Dialog, 
 
 Build metadata is not shown in the primary UI. An authenticated, unlinked diagnostics route may show the current frontend/API release version, Git revision, UTC build time, and service-worker state for support.
 
+Archived inventory uses the existing quiet filter and History modal pattern; Restore is the only state-changing action and is confirmed inline.
+Use the existing Status control for Archived rather than adding a second View selector; sold records have no Archive action.
+

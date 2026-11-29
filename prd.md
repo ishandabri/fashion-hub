@@ -111,4 +111,6 @@ The product is complete only when daily sales take seconds, inventory and events
 
 - Product specification incorporated from the clothing-store P&L and inventory PWA brief.
 - Final icon decision: shadcn-compatible icons only.
+- Inventory archived items now have an Archived filter and reversible restore flow.
+- Inventory Status includes Archived; sold items cannot be archived.
 

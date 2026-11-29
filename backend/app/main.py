@@ -399,13 +399,14 @@ def recurring_expense_history(expense_id: UUID, db: Session = Depends(get_db), _
 @app.get("/api/v1/inventory", response_model=InventoryPage)
 def list_inventory(
     status_filter: str | None = Query(default=None, alias="status"),
+    archived: bool = Query(default=False),
     search: str | None = None,
     cursor: str | None = None,
     limit: int = Query(default=25, ge=1, le=25),
     db: Session = Depends(get_db),
     _user: User = Depends(current_user),
 ):
-    query = select(InventoryItem).where(InventoryItem.archived_at.is_(None)).order_by(InventoryItem.purchase_date.desc(), InventoryItem.id.desc())
+    query = select(InventoryItem).where(InventoryItem.archived_at.is_not(None) if archived else InventoryItem.archived_at.is_(None)).order_by(InventoryItem.purchase_date.desc(), InventoryItem.id.desc())
     if status_filter:
         query = query.where(InventoryItem.current_status == status_filter)
     normalized_search = " ".join(search.split()).casefold() if search else ""
@@ -469,11 +470,32 @@ def archive_inventory(item_id: UUID, expected_version: int = Query(..., ge=1), d
         raise HTTPException(status_code=409, detail="Inventory item is already archived")
     if expected_version != item.version:
         raise HTTPException(status_code=409, detail="Inventory item changed elsewhere")
+    if item.current_status == InventoryStatus.SOLD:
+        raise HTTPException(status_code=409, detail="Sold inventory items cannot be archived")
     item.archived_at = __import__("datetime").datetime.utcnow()
     item.archived_by = user.id
     item.version += 1
     db.add(AuditLog(entity_type="inventory_item", entity_id=str(item.id), action="ARCHIVE", old_values_json=json.dumps({"item_code": item.item_code, "current_status": item.current_status}), user_id=user.id))
     db.commit()
+
+
+@app.post("/api/v1/inventory/{item_id}/restore", response_model=InventoryResponse)
+def restore_inventory(item_id: UUID, expected_version: int = Query(..., ge=1), db: Session = Depends(get_db), user: User = Depends(current_user)):
+    item = get_item(item_id, db)
+    if item.archived_at is None:
+        raise HTTPException(status_code=409, detail="Inventory item is already active")
+    if expected_version != item.version:
+        raise HTTPException(status_code=409, detail="Inventory item changed elsewhere")
+    duplicate = db.scalar(select(InventoryItem).where(InventoryItem.item_code_normalized == item.item_code_normalized, InventoryItem.id != item.id, InventoryItem.archived_at.is_(None)))
+    if duplicate:
+        raise HTTPException(status_code=409, detail="An active item already uses this item code")
+    item.archived_at = None
+    item.archived_by = None
+    item.version += 1
+    db.add(AuditLog(entity_type="inventory_item", entity_id=str(item.id), action="RESTORE", old_values_json=json.dumps({"archived_at": True}), user_id=user.id))
+    db.commit()
+    db.refresh(item)
+    return item
 
 
 @app.post("/api/v1/inventory/{item_id}/sell", response_model=InventoryResponse)

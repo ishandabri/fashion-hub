@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AlertCircle, Download, Trash2, Upload } from "lucide-react";
+import { AlertCircle, Download, RotateCcw, Trash2, Upload } from "lucide-react";
 import {
   useInfiniteQuery,
   useMutation,
@@ -19,6 +19,7 @@ type Item = {
   purchase_price_paise: number;
   current_status: string;
   version: number;
+  archived_at?: string | null;
   age_days?: number | null;
 };
 type Page = { items: Item[]; next_cursor: string | null; has_more: boolean };
@@ -96,7 +97,7 @@ export function InventoryPage({ online }: { online: boolean }) {
     initialPageParam: "",
     queryFn: ({ pageParam, signal }) =>
       api<Page>(
-        `/api/v1/inventory?limit=25${search ? `&search=${encodeURIComponent(search)}` : ""}${status ? `&status=${status}` : ""}${pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : ""}`,
+        `/api/v1/inventory?limit=25${status === "ARCHIVED" ? "&archived=true" : ""}${status && status !== "ARCHIVED" ? `&status=${status}` : ""}${search ? `&search=${encodeURIComponent(search)}` : ""}${pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : ""}`,
         { signal },
       ),
     getNextPageParam: (p) => (p.has_more ? p.next_cursor : undefined),
@@ -170,6 +171,17 @@ export function InventoryPage({ online }: { online: boolean }) {
       qc.invalidateQueries({ queryKey: ["inventory"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       toast.success("Inventory entry archived");
+    },
+  });
+  const restore = useMutation({
+    mutationFn: () => api(`/api/v1/inventory/${editing!.id}/restore?expected_version=${editing!.version}`, { method: "POST" }),
+    onSuccess: () => {
+      setEditing(null);
+      setHistoryOpen(false);
+      setArchiveConfirm(false);
+      qc.invalidateQueries({ queryKey: ["inventory"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+      toast.success("Inventory entry restored");
     },
   });
   const sell = useMutation({
@@ -253,7 +265,7 @@ export function InventoryPage({ online }: { online: boolean }) {
   });
   const openEdit = (item: Item) => {
     setEditing(item);
-    setHistoryOpen(false);
+    setHistoryOpen(Boolean(item.archived_at));
     setCorrectionConfirm(false);
     setArchiveConfirm(false);
     setCode(item.item_code);
@@ -318,9 +330,10 @@ export function InventoryPage({ online }: { online: boolean }) {
             <option value="IN_STOCK">In stock</option>
             <option value="">All</option>
             <option value="SOLD">Sold</option>
+            <option value="ARCHIVED">Archived</option>
           </select>
         </label>
-        <button
+        {status !== "ARCHIVED" && <button
           className="secondary toolbar-action"
           type="button"
           disabled={!online}
@@ -328,14 +341,14 @@ export function InventoryPage({ online }: { online: boolean }) {
         >
           <Upload size={16} />
           Import
-        </button>
-        <a
+        </button>}
+        {status !== "ARCHIVED" && <a
           className="secondary toolbar-action"
           href={`/api/v1/inventory/export${status ? `?status=${status}` : ""}`}
         >
           <Download size={16} />
           Export
-        </a>
+        </a>}
       </div>
       <section className="card inventory-list">
         <div className="section-heading">
@@ -368,7 +381,7 @@ export function InventoryPage({ online }: { online: boolean }) {
                 <Age days={item.age_days} />
               </div>
               <span className="row-end">
-                {item.current_status === "IN_STOCK" ? (
+                {status !== "ARCHIVED" && item.current_status === "IN_STOCK" ? (
                   <button
                     className="secondary"
                     disabled={!online}
@@ -379,6 +392,8 @@ export function InventoryPage({ online }: { online: boolean }) {
                   >
                     Mark sold
                   </button>
+                ) : status === "ARCHIVED" ? (
+                  <span className="badge">Archived</span>
                 ) : (
                   <span className="badge sold-badge">Sold</span>
                 )}
@@ -503,9 +518,9 @@ export function InventoryPage({ online }: { online: boolean }) {
         >
           {historyOpen ? (
             <div className="history-view">
-              <button className="ghost history-back" type="button" onClick={() => setHistoryOpen(false)}>
+              {!editing.archived_at && <button className="ghost history-back" type="button" onClick={() => setHistoryOpen(false)}>
                 ‹ Edit item
-              </button>
+              </button>}
               {history.isLoading ? <p className="muted">Loading history...</p> : history.error ? <p className="error" role="alert">Could not load history.</p> : history.data?.entries?.length ? history.data.entries.map((entry, index) => (
                 <div className="history-event" key={`${entry.event_type}-${entry.recorded_at}-${index}`}>
                   <span className="history-dot" aria-hidden="true" />
@@ -517,6 +532,13 @@ export function InventoryPage({ online }: { online: boolean }) {
                   </div>
                 </div>
               )) : <p className="muted">No history recorded.</p>}
+              {editing.archived_at && <div className="dialog-actions">
+                {restore.error && <p className="error" role="alert">{(restore.error as Error).message}</p>}
+                {!archiveConfirm ? <button className="primary" type="button" disabled={!online || restore.isPending} onClick={() => setArchiveConfirm(true)}><RotateCcw size={16} />Restore</button> : <>
+                  <p className="warning-panel" role="alert"><strong>Restore this entry?</strong><br />It will return to active inventory, exports, and reports.</p>
+                  <button className="primary" type="button" disabled={!online || restore.isPending} onClick={() => restore.mutate()}>{restore.isPending ? "Restoring..." : "Confirm restore"}</button>
+                </>}
+              </div>}
             </div>
           ) : (
             <form
@@ -540,7 +562,7 @@ export function InventoryPage({ online }: { online: boolean }) {
               {editing.current_status === "SOLD" && <div className="dialog-actions"><button className="secondary" type="button" disabled={!online} onClick={() => { setSelected(editing); setEditing(null); setAction("return"); }}>Mark returned</button><button className="danger" type="button" disabled={!online} onClick={() => { setSelected(editing); setEditing(null); setAction("reverse"); }}>Reverse sale</button></div>}
               <div className="dialog-actions">
                 <button className="secondary" type="button" onClick={() => setHistoryOpen(true)} disabled={!online}>History</button>
-                {!archiveConfirm ? <button className="danger inventory-delete" type="button" onClick={() => setArchiveConfirm(true)} disabled={!online || archive.isPending}><Trash2 size={16} />Archive</button> : <button className="danger" type="button" onClick={() => archive.mutate()} disabled={!online || archive.isPending}>{archive.isPending ? "Archiving..." : "Confirm archive"}</button>}
+                {editing.current_status !== "SOLD" && (!archiveConfirm ? <button className="danger inventory-delete" type="button" onClick={() => setArchiveConfirm(true)} disabled={!online || archive.isPending}><Trash2 size={16} />Archive</button> : <button className="danger" type="button" onClick={() => archive.mutate()} disabled={!online || archive.isPending}>{archive.isPending ? "Archiving..." : "Confirm archive"}</button>)}
                 <button className="primary" type="submit" disabled={!online || update.isPending || archiveConfirm}>{update.isPending ? "Saving..." : correctionConfirm ? "Confirm correction" : "Save changes"}</button>
               </div>
             </form>

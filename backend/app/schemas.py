@@ -67,6 +67,7 @@ class InventoryResponse(InventoryCreate):
     current_status: str
     version: int
     created_at: datetime
+    archived_at: datetime | None = None
     age_days: int | None = None
 
 

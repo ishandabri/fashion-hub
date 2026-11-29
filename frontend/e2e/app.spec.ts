@@ -167,7 +167,7 @@ test("validates the inventory entry flow", async ({ page }) => {
   await page.getByRole("textbox", { name: "Item code" }).fill(itemCode);
   await page.getByRole("textbox", { name: "Purchase price" }).fill("500");
   await page.getByRole("button", { name: "Add item" }).click();
-  await expect(page.getByText(itemCode, { exact: true })).toBeVisible();
+  await expect(page.locator(".list-button").filter({ hasText: itemCode })).toBeVisible();
 });
 
 test("opens inventory purchase history without a blank modal", async ({ page }) => {
@@ -176,7 +176,7 @@ test("opens inventory purchase history without a blank modal", async ({ page }) 
   await page.getByRole("textbox", { name: "Item code" }).fill(itemCode);
   await page.getByRole("textbox", { name: "Purchase price" }).fill("500");
   await page.getByRole("button", { name: "Add item" }).click();
-  await expect(page.getByText(itemCode, { exact: true })).toBeVisible();
+  await expect(page.locator(".list-button").filter({ hasText: itemCode })).toBeVisible();
 
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -194,7 +194,7 @@ test("keeps inventory purchase price focused while editing", async ({ page }) =>
   await page.getByRole("textbox", { name: "Item code" }).fill(itemCode);
   await page.getByRole("textbox", { name: "Purchase price" }).fill("500");
   await page.getByRole("button", { name: "Add item" }).click();
-  await expect(page.getByText(itemCode, { exact: true })).toBeVisible();
+  await expect(page.locator(".list-button").filter({ hasText: itemCode })).toBeVisible();
 
   await page.locator(".list-button").filter({ hasText: itemCode }).click();
   const price = page.getByRole("dialog").getByRole("textbox", { name: "Purchase price" });

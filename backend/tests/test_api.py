@@ -107,6 +107,30 @@ def test_archived_inventory_rejects_stock_actions():
         assert client.post(f"/api/v1/inventory/{created['id']}/reverse-sale", json={"reversal_date": "2026-11-11", "reason": "Correction"}).status_code == 409
 
 
+def test_archived_inventory_can_be_restored():
+    with TestClient(app) as client:
+        login(client)
+        created = client.post("/api/v1/inventory", json={"item_code": "RESTORE-001", "purchase_date": "2026-11-10", "purchase_price_paise": 10000}).json()
+        assert client.delete(f"/api/v1/inventory/{created['id']}?expected_version={created['version']}").status_code == 204
+        archived = client.get("/api/v1/inventory?archived=true").json()["items"]
+        item = next(row for row in archived if row["item_code"] == "RESTORE-001")
+        restored = client.post(f"/api/v1/inventory/{item['id']}/restore?expected_version={item['version']}")
+        assert restored.status_code == 200
+        assert restored.json()["archived_at"] is None
+        assert any(row["item_code"] == "RESTORE-001" for row in client.get("/api/v1/inventory").json()["items"])
+        assert not any(row["item_code"] == "RESTORE-001" for row in client.get("/api/v1/inventory?archived=true").json()["items"])
+
+
+def test_sold_inventory_cannot_be_archived():
+    with TestClient(app) as client:
+        login(client)
+        created = client.post("/api/v1/inventory", json={"item_code": "SOLD-NO-ARCHIVE", "purchase_date": "2026-11-10", "purchase_price_paise": 10000}).json()
+        sold = client.post(f"/api/v1/inventory/{created['id']}/sell", json={"sold_date": "2026-11-11", "expected_version": created["version"]}).json()
+        response = client.delete(f"/api/v1/inventory/{created['id']}?expected_version={sold['version']}")
+        assert response.status_code == 409
+        assert any(item["item_code"] == "SOLD-NO-ARCHIVE" for item in client.get("/api/v1/inventory?status=SOLD").json()["items"])
+
+
 def test_inventory_history_preserves_original_and_correction_and_restates_report():
     with TestClient(app) as client:
         login(client)

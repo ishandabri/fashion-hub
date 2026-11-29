@@ -32,6 +32,8 @@ This document records project-wide decisions. Update it when a decision changes.
 | Edit modal workflow | Inventory, sales, and expenses use one focused edit modal. Historical, archive, and delete confirmations stay inline; no stacked confirmation modal is opened |
 | Entry history | Sales and expense edit modals expose field-level audit History and Archived filters. Archived entries are read-only History views |
 | Modal dismissal | The top-right X is the only modal dismissal control; do not add redundant Cancel buttons. Back to edit is allowed only as in-modal navigation. |
+| Inventory restore | Archived inventory is read-only; inline restore preserves history and reactivates exports and reports |
+| Inventory archival safety | Archived is a Status filter; only in-stock inventory can be archived, while sold entries remain active for financial history |
 
 ## Explicit non-goals
 
