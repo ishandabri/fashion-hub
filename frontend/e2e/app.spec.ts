@@ -88,6 +88,7 @@ test("opens archived sales and expenses as history-only", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "History" })).toBeVisible();
   await expect(page.getByRole("button", { name: "‹ Edit sale" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Save changes" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Close dialog" }).click();
 
   await page.getByRole("tab", { name: "Expenses" }).click();
   await page.getByLabel("Description").fill("Archived test expense");
