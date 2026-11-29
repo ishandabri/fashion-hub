@@ -71,7 +71,7 @@ export function InventoryPage({ online }: { online: boolean }) {
   const [code, setCode] = useState("");
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
-  const [status, setStatus] = useState("");
+  const [status, setStatus] = useState("IN_STOCK");
   const [date, setDate] = useState(indiaBusinessDate);
   const [price, setPrice] = useState("");
   const [selected, setSelected] = useState<Item | null>(null);
@@ -262,8 +262,9 @@ export function InventoryPage({ online }: { online: boolean }) {
   };
   return (
     <>
+      <div className="inventory-workspace">
       <form
-        className="card form"
+        className="card form inventory-entry"
         onSubmit={(e) => {
           e.preventDefault();
           if (online) save.mutate();
@@ -301,7 +302,8 @@ export function InventoryPage({ online }: { online: boolean }) {
           {save.isPending ? "Saving..." : "Add item"}
         </button>
       </form>
-      <div className="toolbar">
+      <div className="inventory-results">
+      <div className="toolbar inventory-toolbar">
         <label className="search-field">
           Search
           <input
@@ -313,8 +315,8 @@ export function InventoryPage({ online }: { online: boolean }) {
         <label>
           Status
           <select value={status} onChange={(e) => setStatus(e.target.value)}>
-            <option value="">All</option>
             <option value="IN_STOCK">In stock</option>
+            <option value="">All</option>
             <option value="SOLD">Sold</option>
           </select>
         </label>
@@ -335,7 +337,7 @@ export function InventoryPage({ online }: { online: boolean }) {
           Export
         </a>
       </div>
-      <section className="card">
+      <section className="card inventory-list">
         <div className="section-heading">
           <h2>Items</h2>
           <span className="muted">{items.length} shown</span>
@@ -388,6 +390,8 @@ export function InventoryPage({ online }: { online: boolean }) {
           {inventory.hasNextPage ? "Scroll to load more" : "End of inventory"}
         </div>
       </section>
+      </div>
+      </div>
       {importOpen && (
         <Modal title="Import inventory CSV" onClose={() => setImportOpen(false)}>
           <div className="form">

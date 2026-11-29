@@ -202,3 +202,20 @@ test("keeps inventory purchase price focused while editing", async ({ page }) =>
   await price.fill("600");
   await expect(price).toBeFocused();
 });
+
+test("uses a 2x2 inventory toolbar on mobile", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("link", { name: "Inventory" }).click();
+  const toolbar = page.locator(".inventory-toolbar");
+  await expect(toolbar).toHaveCSS("grid-template-columns", "174px 174px");
+  await expect(toolbar.locator(".search-field")).toHaveCSS("grid-column", "auto");
+  await expect(toolbar.locator("label")).toHaveCount(2);
+  await expect(toolbar.locator("button, a")).toHaveCount(2);
+  await expect(toolbar).toHaveCSS("grid-auto-flow", "row");
+  await expectNoHorizontalOverflow(page);
+});
+
+test("defaults inventory status to in stock", async ({ page }) => {
+  await page.getByRole("link", { name: "Inventory" }).click();
+  await expect(page.getByLabel("Status")).toHaveValue("IN_STOCK");
+});
