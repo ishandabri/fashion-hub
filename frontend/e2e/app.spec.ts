@@ -91,14 +91,16 @@ test("opens archived sales and expenses as history-only", async ({ page }) => {
   await page.getByRole("button", { name: "Close dialog" }).click();
 
   await page.getByRole("tab", { name: "Expenses" }).click();
-  await page.getByLabel("Description").fill("Archived test expense");
+  const expenseDescription = `Archived test expense ${Date.now()}`;
+  await page.getByLabel("Description").fill(expenseDescription);
   await page.getByLabel("Amount").fill("50");
   await page.getByRole("button", { name: "Save expense" }).click();
-  await page.getByRole("button", { name: "Archived test expense" }).click();
+  await page.getByRole("button", { name: expenseDescription }).click();
   await page.getByRole("button", { name: "Delete" }).click();
   await page.getByRole("button", { name: "Confirm delete" }).click();
   await page.getByLabel("View").selectOption("archived");
-  await page.getByRole("button", { name: "Archived test expense" }).click();
+  await expect(page.getByText(expenseDescription, { exact: true })).toBeVisible();
+  await page.locator("button.list-button").filter({ hasText: expenseDescription }).click();
   await expect(page.getByRole("heading", { name: "History" })).toBeVisible();
   await expect(page.getByRole("button", { name: "‹ Edit expense" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Save changes" })).toHaveCount(0);
@@ -200,4 +202,3 @@ test("keeps inventory purchase price focused while editing", async ({ page }) =>
   await price.fill("600");
   await expect(price).toBeFocused();
 });
-
