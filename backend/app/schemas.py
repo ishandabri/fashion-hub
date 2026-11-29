@@ -57,6 +57,7 @@ class InventoryCreate(BaseModel):
 
 class InventoryUpdate(InventoryCreate):
     expected_version: int = Field(ge=1)
+    confirm_historical_correction: bool = False
 
 
 class InventoryResponse(InventoryCreate):
@@ -72,6 +73,22 @@ class InventoryPage(BaseModel):
     items: list[InventoryResponse]
     next_cursor: str | None = None
     has_more: bool
+
+
+class InventoryHistoryEntry(BaseModel):
+    event_type: str
+    event_date: date
+    recorded_at: datetime
+    reason: str | None = None
+    purchase_date: date | None = None
+    purchase_price_paise: int | None = None
+    previous_purchase_date: date | None = None
+    previous_purchase_price_paise: int | None = None
+
+
+class InventoryHistoryResponse(BaseModel):
+    item_id: UUID
+    entries: list[InventoryHistoryEntry]
 
 
 class SellRequest(BaseModel):

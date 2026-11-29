@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from .config import get_settings
 from .business_time import business_month, business_today, month_start
 from .db import SessionLocal, get_db
-from .models import AuditLog, DailySale, EventType, ImportBatch, InventoryEvent, InventoryItem, InventoryStatus, LoginAttempt, OtherExpense, RecurringExpense, RecurringExpenseVersion, SessionRecord, User
+from .models import AuditLog, DailySale, EventType, ImportBatch, InventoryEvent, InventoryItem, InventoryPurchaseRevision, InventoryStatus, LoginAttempt, OtherExpense, RecurringExpense, RecurringExpenseVersion, SessionRecord, User
 from .schemas import (
     DashboardResponse,
     ClientEvent,
@@ -30,6 +30,7 @@ from .schemas import (
     InventoryUpdate,
     InventoryPage,
     InventoryResponse,
+    InventoryHistoryResponse,
     LoginRequest,
     ReturnRequest,
     ReverseSaleRequest,
@@ -405,6 +406,7 @@ def create_inventory(payload: InventoryCreate, db: Session = Depends(get_db), us
         raise HTTPException(status_code=409, detail="Item code already exists")
     item = InventoryItem(**payload.model_dump(), item_code_normalized=normalized)
     item.events.append(InventoryEvent(event_type=EventType.PURCHASED, event_date=payload.purchase_date, reason="Initial purchase"))
+    item.purchase_revisions.append(InventoryPurchaseRevision(revision_number=1, purchase_date=payload.purchase_date, purchase_price_paise=payload.purchase_price_paise, reason="Initial purchase", created_by=user.id))
     db.add(item)
     db.commit()
     db.refresh(item)
@@ -451,17 +453,44 @@ def update_inventory(item_id: UUID, payload: InventoryUpdate, db: Session = Depe
         raise HTTPException(status_code=422, detail="Purchase date cannot follow a sale event")
     old = {"item_code": item.item_code, "purchase_date": item.purchase_date.isoformat(), "purchase_price_paise": item.purchase_price_paise}
     changed_purchase = item.purchase_date != payload.purchase_date or item.purchase_price_paise != payload.purchase_price_paise
+    if changed_purchase and not payload.confirm_historical_correction:
+        raise HTTPException(status_code=409, detail="HISTORICAL_CORRECTION_CONFIRMATION_REQUIRED")
     item.item_code = payload.item_code
     item.item_code_normalized = normalized
     item.purchase_date = payload.purchase_date
     item.purchase_price_paise = payload.purchase_price_paise
     item.version += 1
     if changed_purchase:
+        latest_revision = max(item.purchase_revisions, key=lambda revision: revision.revision_number, default=None)
+        item.purchase_revisions.append(InventoryPurchaseRevision(revision_number=(latest_revision.revision_number + 1 if latest_revision else 1), purchase_date=payload.purchase_date, purchase_price_paise=payload.purchase_price_paise, reason="Purchase details corrected", created_by=user.id))
         item.events.append(InventoryEvent(event_type=EventType.CORRECTION, event_date=business_today(), reason="Purchase details corrected"))
     db.add(AuditLog(entity_type="inventory_item", entity_id=str(item.id), action="UPDATE", old_values_json=json.dumps(old), new_values_json=json.dumps(payload.model_dump(exclude={"expected_version": True}, mode="json")), user_id=user.id))
     db.commit()
     db.refresh(item)
     return item
+
+
+@app.get("/api/v1/inventory/{item_id}/history", response_model=InventoryHistoryResponse)
+def inventory_history(item_id: UUID, db: Session = Depends(get_db), _user: User = Depends(current_user)):
+    item = get_item(item_id, db)
+    revisions = list(db.scalars(select(InventoryPurchaseRevision).where(InventoryPurchaseRevision.inventory_item_id == item.id).order_by(InventoryPurchaseRevision.revision_number)).all())
+    entries = []
+    for index, revision in enumerate(revisions):
+        previous = revisions[index - 1] if index else None
+        entries.append({
+            "event_type": EventType.PURCHASED if index == 0 else EventType.CORRECTION,
+            "event_date": revision.purchase_date,
+            "recorded_at": revision.created_at,
+            "reason": revision.reason,
+            "purchase_date": revision.purchase_date,
+            "purchase_price_paise": revision.purchase_price_paise,
+            "previous_purchase_date": previous.purchase_date if previous else None,
+            "previous_purchase_price_paise": previous.purchase_price_paise if previous else None,
+        })
+    events = db.scalars(select(InventoryEvent).where(InventoryEvent.inventory_item_id == item.id, InventoryEvent.event_type != EventType.PURCHASED, InventoryEvent.event_type != EventType.CORRECTION).order_by(InventoryEvent.event_date, InventoryEvent.created_at, InventoryEvent.id)).all()
+    entries.extend({"event_type": event.event_type, "event_date": event.event_date, "recorded_at": event.created_at, "reason": event.reason} for event in events)
+    entries.sort(key=lambda entry: (entry["event_date"], entry["recorded_at"]))
+    return {"item_id": item.id, "entries": entries}
 
 
 @app.post("/api/v1/inventory/{item_id}/return", response_model=InventoryResponse)
@@ -559,6 +588,7 @@ def commit_inventory_import(payload: dict, db: Session = Depends(get_db), user: 
                 raise ValueError("Invalid or duplicate inventory row")
             item = InventoryItem(item_code=code, item_code_normalized=normalized, purchase_date=purchase_date, purchase_price_paise=price)
             item.events.append(InventoryEvent(event_type=EventType.PURCHASED, event_date=purchase_date, reason="CSV import"))
+            item.purchase_revisions.append(InventoryPurchaseRevision(revision_number=1, purchase_date=purchase_date, purchase_price_paise=price, reason="CSV import", created_by=user.id))
             if str(row.get("status") or "IN_STOCK") == "SOLD":
                 if not row.get("sold_date"): raise ValueError("Sold row requires sold_date")
                 sold_date = date.fromisoformat(str(row["sold_date"]))
@@ -579,36 +609,42 @@ def dashboard(month: str = Query(pattern=r"^\d{4}-\d{2}$"), db: Session = Depend
     next_start = date(start.year + (start.month == 12), 1 if start.month == 12 else start.month + 1, 1)
     month_end = next_start.fromordinal(next_start.toordinal() - 1)
     sales = db.scalar(select(func.coalesce(func.sum(DailySale.amount_paise), 0)).where(DailySale.deleted_at.is_(None), DailySale.sale_date >= start, DailySale.sale_date < next_start)) or 0
-    purchases = db.scalar(select(func.coalesce(func.sum(InventoryItem.purchase_price_paise), 0)).where(InventoryItem.purchase_date >= start, InventoryItem.purchase_date < next_start)) or 0
+    latest_revision = select(InventoryPurchaseRevision.inventory_item_id, func.max(InventoryPurchaseRevision.revision_number).label("revision_number")).group_by(InventoryPurchaseRevision.inventory_item_id).subquery("latest_purchase_revision")
+    basis = select(InventoryPurchaseRevision).join(latest_revision, (latest_revision.c.inventory_item_id == InventoryPurchaseRevision.inventory_item_id) & (latest_revision.c.revision_number == InventoryPurchaseRevision.revision_number)).subquery("purchase_basis")
+    purchases = db.scalar(select(func.coalesce(func.sum(basis.c.purchase_price_paise), 0)).where(basis.c.purchase_date >= start, basis.c.purchase_date < next_start)) or 0
     cogs = db.scalar(
         select(func.coalesce(func.sum(case(
-            (InventoryEvent.event_type == EventType.SOLD, InventoryItem.purchase_price_paise),
-            (InventoryEvent.event_type == EventType.RETURNED, -InventoryItem.purchase_price_paise),
-            (InventoryEvent.event_type == EventType.SALE_REVERSED, -InventoryItem.purchase_price_paise),
+            (InventoryEvent.event_type == EventType.SOLD, basis.c.purchase_price_paise),
+            (InventoryEvent.event_type == EventType.RETURNED, -basis.c.purchase_price_paise),
+            (InventoryEvent.event_type == EventType.SALE_REVERSED, -basis.c.purchase_price_paise),
             else_=0,
         )), 0))
         .select_from(InventoryEvent)
-        .join(InventoryItem, InventoryItem.id == InventoryEvent.inventory_item_id)
+        .join(basis, basis.c.inventory_item_id == InventoryEvent.inventory_item_id)
         .where(InventoryEvent.event_date >= start, InventoryEvent.event_date < next_start)
     ) or 0
+    effective_event_date = case((InventoryEvent.event_type == EventType.PURCHASED, basis.c.purchase_date), else_=InventoryEvent.event_date)
     ranked_events = (
         select(
             InventoryEvent.inventory_item_id.label("item_id"),
             InventoryEvent.event_type.label("event_type"),
             func.row_number().over(
                 partition_by=InventoryEvent.inventory_item_id,
-                order_by=(InventoryEvent.event_date.desc(), InventoryEvent.created_at.desc(), InventoryEvent.id.desc()),
+                order_by=(effective_event_date.desc(), InventoryEvent.created_at.desc(), InventoryEvent.id.desc()),
             ).label("position"),
         )
-        .where(InventoryEvent.event_date <= month_end)
+        .select_from(InventoryEvent)
+        .join(basis, basis.c.inventory_item_id == InventoryEvent.inventory_item_id)
+        .where(effective_event_date <= month_end, InventoryEvent.event_type != EventType.CORRECTION)
         .cte("ranked_inventory_events")
     )
     closing_row = db.execute(
         select(
-            func.coalesce(func.sum(InventoryItem.purchase_price_paise), 0).label("closing"),
+            func.coalesce(func.sum(basis.c.purchase_price_paise), 0).label("closing"),
             func.count(InventoryItem.id).label("count"),
         )
         .join(ranked_events, ranked_events.c.item_id == InventoryItem.id)
+        .join(basis, basis.c.inventory_item_id == InventoryItem.id)
         .where(
             ranked_events.c.position == 1,
             ranked_events.c.event_type.in_((EventType.PURCHASED, EventType.RETURNED, EventType.SALE_REVERSED)),
@@ -628,9 +664,9 @@ def dashboard(month: str = Query(pattern=r"^\d{4}-\d{2}$"), db: Session = Depend
     ) or 0
     operating_expenses = recurring_expenses + other_expenses
     net_operating_profit = gross - operating_expenses
-    opening_events = (select(InventoryEvent.inventory_item_id.label("item_id"), InventoryEvent.event_type.label("event_type"), func.row_number().over(partition_by=InventoryEvent.inventory_item_id, order_by=(InventoryEvent.event_date.desc(), InventoryEvent.created_at.desc(), InventoryEvent.id.desc())).label("position")).where(InventoryEvent.event_date < start).cte("opening_inventory_events"))
-    opening_inventory = int(db.execute(select(func.coalesce(func.sum(InventoryItem.purchase_price_paise), 0)).join(opening_events, opening_events.c.item_id == InventoryItem.id).where(opening_events.c.position == 1, opening_events.c.event_type.in_((EventType.PURCHASED, EventType.RETURNED, EventType.SALE_REVERSED)))).scalar_one() or 0)
-    stock_rows = db.execute(select(InventoryItem.purchase_date, InventoryItem.purchase_price_paise).join(ranked_events, ranked_events.c.item_id == InventoryItem.id).where(ranked_events.c.position == 1, ranked_events.c.event_type.in_((EventType.PURCHASED, EventType.RETURNED, EventType.SALE_REVERSED)))).all()
+    opening_events = (select(InventoryEvent.inventory_item_id.label("item_id"), InventoryEvent.event_type.label("event_type"), func.row_number().over(partition_by=InventoryEvent.inventory_item_id, order_by=(effective_event_date.desc(), InventoryEvent.created_at.desc(), InventoryEvent.id.desc())).label("position")).select_from(InventoryEvent).join(basis, basis.c.inventory_item_id == InventoryEvent.inventory_item_id).where(effective_event_date < start, InventoryEvent.event_type != EventType.CORRECTION).cte("opening_inventory_events"))
+    opening_inventory = int(db.execute(select(func.coalesce(func.sum(basis.c.purchase_price_paise), 0)).join(InventoryItem, InventoryItem.id == basis.c.inventory_item_id).join(opening_events, opening_events.c.item_id == InventoryItem.id).where(opening_events.c.position == 1, opening_events.c.event_type.in_((EventType.PURCHASED, EventType.RETURNED, EventType.SALE_REVERSED)))).scalar_one() or 0)
+    stock_rows = db.execute(select(basis.c.purchase_date, basis.c.purchase_price_paise).join(InventoryItem, InventoryItem.id == basis.c.inventory_item_id).join(ranked_events, ranked_events.c.item_id == InventoryItem.id).where(ranked_events.c.position == 1, ranked_events.c.event_type.in_((EventType.PURCHASED, EventType.RETURNED, EventType.SALE_REVERSED)))).all()
     ageing = {"0_30": [0, 0], "31_60": [0, 0], "61_90": [0, 0], "90_plus": [0, 0]}
     for purchase_date, price in stock_rows:
         days = max(0, (month_end - purchase_date).days)
@@ -647,7 +683,7 @@ def dashboard(month: str = Query(pattern=r"^\d{4}-\d{2}$"), db: Session = Depend
         while month_number <= 0: year -= 1; month_number += 12
         m_start = date(year, month_number, 1); m_next = date(year + (month_number == 12), 1 if month_number == 12 else month_number + 1, 1)
         m_sales = db.scalar(select(func.coalesce(func.sum(DailySale.amount_paise), 0)).where(DailySale.deleted_at.is_(None), DailySale.sale_date >= m_start, DailySale.sale_date < m_next)) or 0
-        m_cogs = db.scalar(select(func.coalesce(func.sum(case((InventoryEvent.event_type == EventType.SOLD, InventoryItem.purchase_price_paise), (InventoryEvent.event_type.in_((EventType.RETURNED, EventType.SALE_REVERSED)), -InventoryItem.purchase_price_paise), else_=0)), 0)).select_from(InventoryEvent).join(InventoryItem, InventoryItem.id == InventoryEvent.inventory_item_id).where(InventoryEvent.event_date >= m_start, InventoryEvent.event_date < m_next)) or 0
+        m_cogs = db.scalar(select(func.coalesce(func.sum(case((InventoryEvent.event_type == EventType.SOLD, basis.c.purchase_price_paise), (InventoryEvent.event_type.in_((EventType.RETURNED, EventType.SALE_REVERSED)), -basis.c.purchase_price_paise), else_=0)), 0)).select_from(InventoryEvent).join(basis, basis.c.inventory_item_id == InventoryEvent.inventory_item_id).where(InventoryEvent.event_date >= m_start, InventoryEvent.event_date < m_next)) or 0
         m_other = db.scalar(select(func.coalesce(func.sum(OtherExpense.amount_paise), 0)).where(OtherExpense.deleted_at.is_(None), OtherExpense.expense_date >= m_start, OtherExpense.expense_date < m_next)) or 0
         m_recurring = db.scalar(select(func.coalesce(func.sum(RecurringExpenseVersion.amount_paise), 0)).join(RecurringExpense, RecurringExpense.id == RecurringExpenseVersion.recurring_expense_id).where(RecurringExpenseVersion.effective_start_month <= m_start, or_(RecurringExpenseVersion.effective_end_month.is_(None), RecurringExpenseVersion.effective_end_month >= m_start), or_(RecurringExpense.paused_from_month.is_(None), RecurringExpense.paused_from_month > m_start, RecurringExpense.resumed_from_month <= m_start))) or 0
         trend.append({"month": m_start.strftime("%Y-%m"), "sales_paise": int(m_sales), "gross_profit_paise": int(m_sales - m_cogs), "net_operating_profit_paise": int(m_sales - m_cogs - m_other - m_recurring)})

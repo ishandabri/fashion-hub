@@ -21,6 +21,7 @@ Dashboard hierarchy: keep the month control right-aligned in the Dashboard title
 - Inventory search: place an item-code search field at the top of the page, search as typed with a short debounce, show prefix matches from the server, and append additional records automatically as the user scrolls. Use loading, empty, no-match, and error states.
 - Inventory toolbar: keep Search, Status, Import, and Export together in one desktop row. Import opens a file-selection dialog with Browse; Preview validates the CSV and shows row-level results before any commit.
 - Mark sold: confirm item details and sale date; validate chronology; never create revenue automatically.
+- Edit inventory: keep the existing modal and add a History action. History replaces the modal body and returns to the draft. Changing purchase date or cost requires a compact confirmation warning because it can restate an earlier report; the original record remains visible in History.
 - Return or reverse: preserve original events, require confirmation, update historical reports, and explain that daily sales must be corrected separately.
 - Expenses: use tabs for Sales, Recurring Expenses, and Other Expenses.
 

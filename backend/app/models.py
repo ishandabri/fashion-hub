@@ -83,6 +83,21 @@ class InventoryItem(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
     events: Mapped[list["InventoryEvent"]] = relationship(back_populates="item", cascade="all, delete-orphan")
+    purchase_revisions: Mapped[list["InventoryPurchaseRevision"]] = relationship(back_populates="item", cascade="all, delete-orphan")
+
+
+class InventoryPurchaseRevision(Base):
+    __tablename__ = "inventory_purchase_revisions"
+    __table_args__ = (Index("uq_inventory_purchase_revisions_item_number", "inventory_item_id", "revision_number", unique=True),)
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    inventory_item_id: Mapped[UUID] = mapped_column(ForeignKey("inventory_items.id"), index=True)
+    revision_number: Mapped[int] = mapped_column(Integer)
+    purchase_date: Mapped[date] = mapped_column(Date, index=True)
+    purchase_price_paise: Mapped[int] = mapped_column(Integer)
+    reason: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), index=True)
+    created_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    item: Mapped[InventoryItem] = relationship(back_populates="purchase_revisions")
 
 
 class InventoryEvent(Base):

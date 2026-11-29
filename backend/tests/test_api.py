@@ -60,9 +60,44 @@ def test_inventory_card_edit_updates_item():
     with TestClient(app) as client:
         login(client)
         created = client.post("/api/v1/inventory", json={"item_code": "EDIT-001", "purchase_date": "2026-11-10", "purchase_price_paise": 10000}).json()
-        updated = client.patch(f"/api/v1/inventory/{created['id']}", json={"item_code": "EDIT-001", "purchase_date": "2026-11-09", "purchase_price_paise": 12500, "expected_version": created["version"]})
+        blocked = client.patch(f"/api/v1/inventory/{created['id']}", json={"item_code": "EDIT-001", "purchase_date": "2026-11-09", "purchase_price_paise": 12500, "expected_version": created["version"]})
+        assert blocked.status_code == 409
+        updated = client.patch(f"/api/v1/inventory/{created['id']}", json={"item_code": "EDIT-001", "purchase_date": "2026-11-09", "purchase_price_paise": 12500, "expected_version": created["version"], "confirm_historical_correction": True})
         assert updated.status_code == 200
         assert updated.json()["purchase_price_paise"] == 12500
+
+
+def test_inventory_history_preserves_original_and_correction_and_restates_report():
+    with TestClient(app) as client:
+        login(client)
+        created = client.post("/api/v1/inventory", json={"item_code": "HISTORY-EDIT-001", "purchase_date": "2026-10-01", "purchase_price_paise": 10000}).json()
+        client.post(f"/api/v1/inventory/{created['id']}/sell", json={"sold_date": "2026-10-10"})
+        before = client.get("/api/v1/reports/dashboard?month=2026-10").json()
+        assert before["cogs_paise"] == 10000
+        updated = client.patch(f"/api/v1/inventory/{created['id']}", json={"item_code": "HISTORY-EDIT-001", "purchase_date": "2026-10-01", "purchase_price_paise": 12500, "expected_version": created["version"] + 1, "confirm_historical_correction": True})
+        assert updated.status_code == 200
+        after = client.get("/api/v1/reports/dashboard?month=2026-10").json()
+        assert after["cogs_paise"] == 12500
+        history = client.get(f"/api/v1/inventory/{created['id']}/history").json()["entries"]
+        assert [entry["event_type"] for entry in history[:2]] == ["PURCHASED", "CORRECTION"]
+        assert history[0]["purchase_price_paise"] == 10000
+        assert history[1]["purchase_price_paise"] == 12500
+        assert history[1]["previous_purchase_price_paise"] == 10000
+
+
+def test_corrected_purchase_date_restates_stock_valuation_month():
+    with TestClient(app) as client:
+        login(client)
+        created = client.post("/api/v1/inventory", json={"item_code": "HISTORY-DATE-001", "purchase_date": "2026-10-10", "purchase_price_paise": 10000}).json()
+        client.post(f"/api/v1/inventory/{created['id']}/sell", json={"sold_date": "2026-10-20"})
+        corrected = client.patch(f"/api/v1/inventory/{created['id']}", json={"item_code": "HISTORY-DATE-001", "purchase_date": "2026-09-15", "purchase_price_paise": 12000, "expected_version": created["version"] + 1, "confirm_historical_correction": True})
+        assert corrected.status_code == 200
+        september = client.get("/api/v1/reports/dashboard?month=2026-09").json()
+        october = client.get("/api/v1/reports/dashboard?month=2026-10").json()
+        assert september["purchases_paise"] == 12000
+        assert september["closing_inventory_paise"] == 12000
+        assert october["purchases_paise"] == 0
+        assert october["cogs_paise"] == 12000
 
 
 def test_future_purchase_date_is_rejected():

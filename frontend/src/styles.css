@@ -22,3 +22,4 @@
 @media(max-width:360px){.dashboard-heading{gap:8px}.dashboard-heading>h1{font-size:1.25rem}.dashboard-month-selector{width:160px;flex-basis:160px}}
 input[type="date"],input[type="month"]{padding:0;min-height:44px}
 @media(min-width:521px) and (hover:hover) and (pointer:fine){input[type="date"],input[type="month"]{padding:11px 12px}}
+ .dialog-title-row{display:flex;align-items:center;gap:10px;min-width:0}

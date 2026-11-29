@@ -40,6 +40,8 @@ Mark sold validates that the item is in stock, sale date is not before purchase 
 
 Support CSV import with validation, duplicate detection, preview, row errors, transactional commit, optional status and sold date, and an explicit warning when historical records are incomplete.
 
+Inventory purchase date and cost corrections require explicit confirmation. The original purchase values remain immutable in purchase revision history, and confirmed corrections intentionally restate affected historical reports. Existing items receive a baseline revision from their current stored values during migration. The existing inventory edit dialog provides a read-only History view.
+
 Inventory listing supports debounced server-side prefix search by normalized item code and infinite scroll in batches of 25. The backend uses cursor-based continuation internally; the UI has no page controls and appends results as the user approaches the end of the list.
 
 ## Accounting rules
@@ -57,7 +59,7 @@ All money is INR. Store monetary values as integer paise. Use backend-derived re
 - Closing inventory = purchase cost of items owned and unsold at month end, based on historical state.
 - Reconciliation: opening inventory + purchases − COGS = closing inventory, with warnings for exceptions.
 
-Returned inventory affects the return period. A February sale and March return produce positive February COGS and negative March COGS; March closing inventory increases. Revenue refunds remain a separate daily-sales correction.
+Purchase and valuation reports read the latest immutable purchase revision for each item. Corrected purchase dates are used as the effective purchase date for historical stock valuation. Returned inventory affects the return period. A February sale and March return produce positive February COGS and negative March COGS; March closing inventory increases. Revenue refunds remain a separate daily-sales correction.
 
 ## Dashboard requirements
 

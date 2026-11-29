@@ -30,6 +30,17 @@ type ImportPreview = {
   total_rows: number;
   ready: boolean;
 };
+type HistoryEntry = {
+  event_type: string;
+  event_date: string;
+  recorded_at: string;
+  reason?: string | null;
+  purchase_date?: string | null;
+  purchase_price_paise?: number | null;
+  previous_purchase_date?: string | null;
+  previous_purchase_price_paise?: number | null;
+};
+type HistoryResponse = { item_id: string; entries: HistoryEntry[] };
 
 function Age({ days }: { days?: number | null }) {
   if (days == null) return null;
@@ -58,10 +69,12 @@ function Dialog({
   title,
   children,
   close,
+  action,
 }: {
   title: string;
   children: React.ReactNode;
   close: () => void;
+  action?: React.ReactNode;
 }) {
   return (
     <div className="modal-backdrop" role="presentation">
@@ -72,7 +85,10 @@ function Dialog({
         aria-labelledby="inventory-dialog-title"
       >
         <div className="modal-heading">
-          <h2 id="inventory-dialog-title">{title}</h2>
+          <div className="dialog-title-row">
+            <h2 id="inventory-dialog-title">{title}</h2>
+            {action}
+          </div>
           <button className="icon-button" onClick={close} aria-label="Close">
             <X size={18} />
           </button>
@@ -104,6 +120,8 @@ export function InventoryPage({ online }: { online: boolean }) {
   const [price, setPrice] = useState("");
   const [selected, setSelected] = useState<Item | null>(null);
   const [editing, setEditing] = useState<Item | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [correctionConfirm, setCorrectionConfirm] = useState(false);
   const [action, setAction] = useState<"return" | "reverse" | null>(null);
   const [reason, setReason] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -144,6 +162,11 @@ export function InventoryPage({ online }: { online: boolean }) {
     inventory.fetchNextPage,
   ]);
   const items = inventory.data?.pages.flatMap((p) => p.items) ?? [];
+  const history = useQuery({
+    queryKey: ["inventory-history", editing?.id],
+    queryFn: () => api<HistoryResponse>(`/api/v1/inventory/${editing!.id}/history`),
+    enabled: Boolean(editing && historyOpen && online),
+  });
   const save = useMutation({
     mutationFn: () =>
       api("/api/v1/inventory", {
@@ -170,11 +193,15 @@ export function InventoryPage({ online }: { online: boolean }) {
           purchase_date: date,
           purchase_price_paise: toPaise(price),
           expected_version: editing!.version,
+          confirm_historical_correction: correctionConfirm,
         }),
       }),
     onSuccess: () => {
       setEditing(null);
+      setHistoryOpen(false);
+      setCorrectionConfirm(false);
       qc.invalidateQueries({ queryKey: ["inventory"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
       toast.success("Inventory item updated");
     },
   });
@@ -259,6 +286,8 @@ export function InventoryPage({ online }: { online: boolean }) {
   });
   const openEdit = (item: Item) => {
     setEditing(item);
+    setHistoryOpen(false);
+    setCorrectionConfirm(false);
     setCode(item.item_code);
     setDate(item.purchase_date);
     setPrice(Math.round(item.purchase_price_paise / 100).toString());
@@ -506,92 +535,69 @@ export function InventoryPage({ online }: { online: boolean }) {
       {editing && (
         <Dialog
           title={`Edit ${editing.item_code}`}
-          close={() => setEditing(null)}
+          close={() => {
+            setEditing(null);
+            setHistoryOpen(false);
+            setCorrectionConfirm(false);
+          }}
+          action={
+            !historyOpen && !correctionConfirm ? (
+              <button className="secondary" type="button" onClick={() => setHistoryOpen(true)}>
+                History
+              </button>
+            ) : undefined
+          }
         >
-          <form
-            className="form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (online) update.mutate();
-            }}
-          >
-            <label>
-              Item code
-              <input
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-                required
-              />
-            </label>
-            <label>
-              Purchase date
-              <input
-                type="date"
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-                required
-              />
-            </label>
-            <label>
-              Purchase price
-              <input
-                inputMode="numeric"
-                value={price}
-                onChange={(e) => setPrice(e.target.value)}
-                required
-              />
-            </label>
-            {update.error && (
-              <p className="error" role="alert">
-                {(update.error as Error).message}
-              </p>
-            )}
-            {editing.current_status === "SOLD" && (
-              <div className="dialog-actions">
-                <button
-                  className="secondary"
-                  type="button"
-                  disabled={!online}
-                  onClick={() => {
-                    setSelected(editing);
-                    setEditing(null);
-                    setAction("return");
-                  }}
-                >
-                  Mark returned
-                </button>
-                <button
-                  className="danger"
-                  type="button"
-                  disabled={!online}
-                  onClick={() => {
-                    setSelected(editing);
-                    setEditing(null);
-                    setAction("reverse");
-                  }}
-                >
-                  Reverse sale
-                </button>
-              </div>
-            )}
-            <div className="dialog-actions">
-              <button
-                className="secondary"
-                type="button"
-                onClick={() => setEditing(null)}
-                disabled={update.isPending}
-              >
-                Cancel
+          {historyOpen ? (
+            <div className="form">
+              <button className="secondary" type="button" onClick={() => setHistoryOpen(false)}>
+                Back to edit
               </button>
-              <button
-                className="primary"
-                type="submit"
-                disabled={!online || update.isPending}
-              >
-                {update.isPending ? "Savingâ€¦" : "Save changes"}
-              </button>
+              {history.isLoading ? <p className="muted">Loading historyâ€¦</p> : history.error ? <p className="error" role="alert">Could not load history.</p> : history.data?.entries.length ? history.data.entries.map((entry, index) => (
+                <div className="list-row" key={`${entry.event_type}-${entry.recorded_at}-${index}`}>
+                  <div>
+                    <strong>{entry.event_type === "CORRECTION" ? "Purchase corrected" : entry.event_type.replaceAll("_", " ")}</strong>
+                    <small>{entry.event_date} · {new Date(entry.recorded_at).toLocaleString()}</small>
+                    {entry.purchase_date && <small>Purchase: {entry.purchase_date} · {formatINR(entry.purchase_price_paise ?? 0)}</small>}
+                    {entry.previous_purchase_date && <small>Previous: {entry.previous_purchase_date} · {formatINR(entry.previous_purchase_price_paise ?? 0)}</small>}
+                    {entry.reason && <small>{entry.reason}</small>}
+                  </div>
+                </div>
+              )) : <p className="muted">No history recorded.</p>}
             </div>
-          </form>
+          ) : correctionConfirm ? (
+            <div className="form">
+              <p><strong>Historical correction</strong></p>
+              <p className="muted">This may affect an earlier report. The original record will be preserved.</p>
+              <div className="dialog-actions">
+                <button className="secondary" type="button" onClick={() => setCorrectionConfirm(false)} disabled={update.isPending}>Back to edit</button>
+                <button className="primary" type="button" onClick={() => update.mutate()} disabled={!online || update.isPending}>{update.isPending ? "Savingâ€¦" : "Confirm save"}</button>
+              </div>
+            </div>
+          ) : (
+            <form
+              className="form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!online) return;
+                if (date !== editing.purchase_date || toPaise(price) !== editing.purchase_price_paise) {
+                  setCorrectionConfirm(true);
+                  return;
+                }
+                update.mutate();
+              }}
+            >
+              <label>Item code<input value={code} onChange={(e) => setCode(e.target.value)} required /></label>
+              <label>Purchase date<input type="date" value={date} onChange={(e) => setDate(e.target.value)} required /></label>
+              <label>Purchase price<input inputMode="numeric" value={price} onChange={(e) => setPrice(e.target.value)} required /></label>
+              {update.error && <p className="error" role="alert">{(update.error as Error).message}</p>}
+              {editing.current_status === "SOLD" && <div className="dialog-actions"><button className="secondary" type="button" disabled={!online} onClick={() => { setSelected(editing); setEditing(null); setAction("return"); }}>Mark returned</button><button className="danger" type="button" disabled={!online} onClick={() => { setSelected(editing); setEditing(null); setAction("reverse"); }}>Reverse sale</button></div>}
+              <div className="dialog-actions">
+                <button className="secondary" type="button" onClick={() => setEditing(null)} disabled={update.isPending}>Cancel</button>
+                <button className="primary" type="submit" disabled={!online || update.isPending}>{update.isPending ? "Savingâ€¦" : "Save changes"}</button>
+              </div>
+            </form>
+          )}
         </Dialog>
       )}
       {selected && (
