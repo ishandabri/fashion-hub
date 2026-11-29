@@ -1,0 +1,4 @@
+interface:
+  display_name: "UI Screen Sheet"
+  short_description: "Create responsive HTML screen sheets"
+  default_prompt: "Create a standalone HTML screen sheet using the bundled reference style. Show desktop, tablet portrait and landscape, and mobile portrait and landscape states without changing production code."
