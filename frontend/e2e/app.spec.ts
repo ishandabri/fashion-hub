@@ -147,3 +147,35 @@ test("validates the inventory entry flow", async ({ page }) => {
   await expect(page.getByText(itemCode, { exact: true })).toBeVisible();
 });
 
+test("opens inventory purchase history without a blank modal", async ({ page }) => {
+  await page.getByRole("link", { name: "Inventory" }).click();
+  const itemCode = `HISTORY-${Date.now()}`;
+  await page.getByRole("textbox", { name: "Item code" }).fill(itemCode);
+  await page.getByRole("textbox", { name: "Purchase price" }).fill("500");
+  await page.getByRole("button", { name: "Add item" }).click();
+  await expect(page.getByText(itemCode, { exact: true })).toBeVisible();
+
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.locator(".list-button").filter({ hasText: itemCode }).click();
+  await page.getByRole("button", { name: "History", exact: true }).click();
+
+  await expect(page.getByText(/Original purchase/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Cancel" })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("keeps inventory purchase price focused while editing", async ({ page }) => {
+  await page.getByRole("link", { name: "Inventory" }).click();
+  const itemCode = `FOCUS-${Date.now()}`;
+  await page.getByRole("textbox", { name: "Item code" }).fill(itemCode);
+  await page.getByRole("textbox", { name: "Purchase price" }).fill("500");
+  await page.getByRole("button", { name: "Add item" }).click();
+  await expect(page.getByText(itemCode, { exact: true })).toBeVisible();
+
+  await page.locator(".list-button").filter({ hasText: itemCode }).click();
+  const price = page.getByRole("dialog").getByRole("textbox", { name: "Purchase price" });
+  await price.fill("600");
+  await expect(price).toBeFocused();
+});
+

@@ -373,7 +373,7 @@ export function Entries({ online }: { online: boolean }) {
                 <div>
                   <strong>{item.expense_name}</strong>
                   <small>
-                    {item.category} Â·{" "}
+                    {item.category} -{" "}
                     {item.is_active
                       ? "Active"
                       : `Paused from ${item.paused_from_month?.slice(0, 7)}`}
@@ -433,7 +433,7 @@ export function Entries({ online }: { online: boolean }) {
                 <div>
                   <strong>{item.description}</strong>
                   <small>
-                    {item.expense_date} Â· {item.category}
+                    {item.expense_date} - {item.category}
                   </small>
                 </div>
                 <strong>{formatINR(item.amount_paise)}</strong>
@@ -496,14 +496,6 @@ export function Entries({ online }: { online: boolean }) {
               </p>
             )}
             <div className="dialog-actions">
-              <button
-                className="secondary"
-                type="button"
-                onClick={() => setEditRecurring(null)}
-                disabled={updateRecurring.isPending}
-              >
-                Cancel
-              </button>
               <BusyButton
                 className="primary"
                 type="submit"
@@ -566,14 +558,6 @@ export function Entries({ online }: { online: boolean }) {
               </p>
             )}
             <div className="dialog-actions">
-              <button
-                className="secondary"
-                type="button"
-                onClick={() => setEditOther(null)}
-                disabled={updateOther.isPending}
-              >
-                Cancel
-              </button>
               <BusyButton
                 className="primary"
                 type="submit"
@@ -616,14 +600,6 @@ export function Entries({ online }: { online: boolean }) {
               </p>
             )}
             <div className="dialog-actions">
-              <button
-                className="secondary"
-                type="button"
-                onClick={() => setPauseExpense(null)}
-                disabled={pause.isPending}
-              >
-                Cancel
-              </button>
               <BusyButton
                 className="primary"
                 type="submit"
@@ -692,7 +668,7 @@ export function Entries({ online }: { online: boolean }) {
       {confirmDelete && (
         <ConfirmDialog
           title="Delete this sales record?"
-          description={`${confirmDelete.sale_date} Â· ${formatINR(confirmDelete.amount_paise)}. This cannot be undone.`}
+          description={`${confirmDelete.sale_date} - ${formatINR(confirmDelete.amount_paise)}. This cannot be undone.`}
           confirmLabel="Delete sales"
           destructive
           busy={remove.isPending}

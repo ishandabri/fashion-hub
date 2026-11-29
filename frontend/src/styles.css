@@ -23,3 +23,4 @@
 input[type="date"],input[type="month"]{padding:0;min-height:44px}
 @media(min-width:521px) and (hover:hover) and (pointer:fine){input[type="date"],input[type="month"]{padding:11px 12px}}
  .dialog-title-row{display:flex;align-items:center;gap:10px;min-width:0}
+.history-view{display:grid;gap:14px}.history-view::before{content:"Purchase history";color:var(--muted);font-size:.72rem;letter-spacing:.08em;text-transform:uppercase;order:1}.history-back{justify-self:start;order:0;padding:0;min-height:32px}.history-view .history-event{order:2;display:grid;grid-template-columns:8px 1fr;gap:10px;padding:11px 0;border-bottom:1px solid #f4f4f5}.history-view .history-event:last-of-type{border-bottom:0}.history-view .history-event>div{display:grid;gap:4px}.history-view .history-event small{display:block;color:var(--muted);margin-top:0}.history-dot{width:8px;height:8px;margin-top:4px;border-radius:50%;background:var(--primary)}

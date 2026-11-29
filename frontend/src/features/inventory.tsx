@@ -1,6 +1,5 @@
-import * as React from "react";
 import { useEffect, useRef, useState } from "react";
-import { Download, Upload, X } from "lucide-react";
+import { Download, Upload } from "lucide-react";
 import {
   useInfiniteQuery,
   useMutation,
@@ -11,6 +10,7 @@ import { api } from "../lib/api";
 import { formatINR, toPaise } from "../lib/currency-display";
 import { indiaBusinessDate } from "../lib/business-date";
 import { toast } from "sonner";
+import { Modal } from "../components/app-ui";
 
 type Item = {
   id: string;
@@ -33,8 +33,7 @@ type ImportPreview = {
 type HistoryEntry = {
   event_type: string;
   event_date: string;
-  recorded_at: string;
-  reason?: string | null;
+  recorded_at?: string | null;
   purchase_date?: string | null;
   purchase_price_paise?: number | null;
   previous_purchase_date?: string | null;
@@ -42,61 +41,18 @@ type HistoryEntry = {
 };
 type HistoryResponse = { item_id: string; entries: HistoryEntry[] };
 
+function formatRecordedAt(value?: string | null) {
+  if (!value) return "Recorded time unavailable";
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime())
+    ? "Recorded time unavailable"
+    : parsed.toLocaleString();
+}
+
 function Age({ days }: { days?: number | null }) {
   if (days == null) return null;
   const tone = days >= 90 ? "age-chip-danger" : days >= 60 ? "age-chip-warning" : "age-chip-neutral";
   return <span className={`age-chip ${tone}`}>{days}d old</span>;
-}
-function stripModalCancelButtons(node: React.ReactNode): React.ReactNode {
-  return React.Children.map(node, (child) => {
-    if (!React.isValidElement(child)) return child;
-    if (
-      child.type === "button" &&
-      typeof child.props.children === "string" &&
-      child.props.children.trim() === "Cancel"
-    )
-      return null;
-    return child.props.children
-      ? React.cloneElement(
-          child,
-          undefined,
-          stripModalCancelButtons(child.props.children),
-        )
-      : child;
-  });
-}
-function Dialog({
-  title,
-  children,
-  close,
-  action,
-}: {
-  title: string;
-  children: React.ReactNode;
-  close: () => void;
-  action?: React.ReactNode;
-}) {
-  return (
-    <div className="modal-backdrop" role="presentation">
-      <section
-        className="modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="inventory-dialog-title"
-      >
-        <div className="modal-heading">
-          <div className="dialog-title-row">
-            <h2 id="inventory-dialog-title">{title}</h2>
-            {action}
-          </div>
-          <button className="icon-button" onClick={close} aria-label="Close">
-            <X size={18} />
-          </button>
-        </div>
-        {stripModalCancelButtons(children)}
-      </section>
-    </div>
-  );
 }
 function downloadImportTemplate() {
   const csv =
@@ -330,7 +286,7 @@ export function InventoryPage({ online }: { online: boolean }) {
           />
         </label>
         <button className="primary" disabled={!online || save.isPending}>
-          {save.isPending ? "Savingâ€¦" : "Add item"}
+          {save.isPending ? "Saving..." : "Add item"}
         </button>
       </form>
       <div className="toolbar">
@@ -377,7 +333,7 @@ export function InventoryPage({ online }: { online: boolean }) {
             {(inventory.error as Error).message}
           </p>
         ) : inventory.isLoading ? (
-          <p className="muted">Loading inventoryâ€¦</p>
+          <p className="muted">Loading inventory...</p>
         ) : items.length === 0 ? (
           <p className="muted">No matching inventory.</p>
         ) : (
@@ -421,7 +377,7 @@ export function InventoryPage({ online }: { online: boolean }) {
         </div>
       </section>
       {importOpen && (
-        <Dialog title="Import inventory CSV" close={() => setImportOpen(false)}>
+        <Modal title="Import inventory CSV" onClose={() => setImportOpen(false)}>
           <div className="form">
             <div className="import-help">
               <p className="muted">Select a CSV file to import.</p>
@@ -446,26 +402,19 @@ export function InventoryPage({ online }: { online: boolean }) {
             <span className="muted">{file?.name || "No file selected"}</span>
             <div className="dialog-actions">
               <button
-                className="secondary"
-                type="button"
-                onClick={() => setImportOpen(false)}
-              >
-                Cancel
-              </button>
-              <button
                 className="primary"
                 type="button"
                 disabled={!file || previewBusy || !online}
                 onClick={previewImport}
               >
-                {previewBusy ? "Loading previewâ€¦" : "Preview"}
+                {previewBusy ? "Loading preview..." : "Preview"}
               </button>
             </div>
           </div>
-        </Dialog>
+        </Modal>
       )}
       {preview && (
-        <Dialog title="Import preview" close={() => setPreview(null)}>
+        <Modal title="Import preview" onClose={() => setPreview(null)}>
           <div className="form">
             <div className="import-summary">
               <strong>{file?.name || "inventory.csv"}</strong>
@@ -487,12 +436,12 @@ export function InventoryPage({ online }: { online: boolean }) {
                     key={`${row.item_code || "row"}-${index}`}
                   >
                     <span>Row {index + 2}</span>
-                    <strong>{row.item_code || "â€”"}</strong>
-                    <span>{row.purchase_date || "â€”"}</span>
+                    <strong>{row.item_code || "-"}</strong>
+                    <span>{row.purchase_date || "-"}</span>
                     <span>
                       {row.purchase_price_paise
                         ? formatINR(Number(row.purchase_price_paise))
-                        : "â€”"}
+                        : "-"}
                     </span>
                     <span>{error?.message || "Valid"}</span>
                   </div>
@@ -512,55 +461,42 @@ export function InventoryPage({ online }: { online: boolean }) {
             )}
             <div className="dialog-actions">
               <button
-                className="secondary"
-                type="button"
-                onClick={() => setPreview(null)}
-              >
-                Cancel
-              </button>
-              <button
                 className="primary"
                 type="button"
                 disabled={!preview.ready || commitImport.isPending || !online}
                 onClick={() => commitImport.mutate()}
               >
                 {commitImport.isPending
-                  ? "Importingâ€¦"
+                  ? "Importing..."
                   : `Import ${preview.rows.length} valid row${preview.rows.length === 1 ? "" : "s"}`}
               </button>
             </div>
           </div>
-        </Dialog>
+        </Modal>
       )}
       {editing && (
-        <Dialog
-          title={`Edit ${editing.item_code}`}
-          close={() => {
+        <Modal
+          title={historyOpen ? "History" : "Edit inventory"}
+          description={editing.item_code}
+          onClose={() => {
             setEditing(null);
             setHistoryOpen(false);
             setCorrectionConfirm(false);
           }}
-          action={
-            !historyOpen && !correctionConfirm ? (
-              <button className="secondary" type="button" onClick={() => setHistoryOpen(true)}>
-                History
-              </button>
-            ) : undefined
-          }
         >
           {historyOpen ? (
-            <div className="form">
-              <button className="secondary" type="button" onClick={() => setHistoryOpen(false)}>
-                Back to edit
+            <div className="history-view">
+              <button className="ghost history-back" type="button" onClick={() => setHistoryOpen(false)}>
+                ‹ Edit item
               </button>
-              {history.isLoading ? <p className="muted">Loading historyâ€¦</p> : history.error ? <p className="error" role="alert">Could not load history.</p> : history.data?.entries.length ? history.data.entries.map((entry, index) => (
-                <div className="list-row" key={`${entry.event_type}-${entry.recorded_at}-${index}`}>
+              {history.isLoading ? <p className="muted">Loading history...</p> : history.error ? <p className="error" role="alert">Could not load history.</p> : history.data?.entries?.length ? history.data.entries.map((entry, index) => (
+                <div className="history-event" key={`${entry.event_type}-${entry.recorded_at}-${index}`}>
+                  <span className="history-dot" aria-hidden="true" />
                   <div>
-                    <strong>{entry.event_type === "CORRECTION" ? "Purchase corrected" : entry.event_type.replaceAll("_", " ")}</strong>
-                    <small>{entry.event_date} · {new Date(entry.recorded_at).toLocaleString()}</small>
+                    <strong>{entry.event_type === "CORRECTION" ? `Correction · ${formatINR(entry.purchase_price_paise ?? 0)}` : `Original purchase · ${formatINR(entry.purchase_price_paise ?? 0)}`}</strong>
+                    <small>{entry.event_date} · {formatRecordedAt(entry.recorded_at)}</small>
                     {entry.purchase_date && <small>Purchase: {entry.purchase_date} · {formatINR(entry.purchase_price_paise ?? 0)}</small>}
                     {entry.previous_purchase_date && <small>Previous: {entry.previous_purchase_date} · {formatINR(entry.previous_purchase_price_paise ?? 0)}</small>}
-                    {entry.reason && <small>{entry.reason}</small>}
                   </div>
                 </div>
               )) : <p className="muted">No history recorded.</p>}
@@ -571,7 +507,7 @@ export function InventoryPage({ online }: { online: boolean }) {
               <p className="muted">This may affect an earlier report. The original record will be preserved.</p>
               <div className="dialog-actions">
                 <button className="secondary" type="button" onClick={() => setCorrectionConfirm(false)} disabled={update.isPending}>Back to edit</button>
-                <button className="primary" type="button" onClick={() => update.mutate()} disabled={!online || update.isPending}>{update.isPending ? "Savingâ€¦" : "Confirm save"}</button>
+                <button className="primary" type="button" onClick={() => update.mutate()} disabled={!online || update.isPending}>{update.isPending ? "Saving..." : "Confirm save"}</button>
               </div>
             </div>
           ) : (
@@ -593,17 +529,17 @@ export function InventoryPage({ online }: { online: boolean }) {
               {update.error && <p className="error" role="alert">{(update.error as Error).message}</p>}
               {editing.current_status === "SOLD" && <div className="dialog-actions"><button className="secondary" type="button" disabled={!online} onClick={() => { setSelected(editing); setEditing(null); setAction("return"); }}>Mark returned</button><button className="danger" type="button" disabled={!online} onClick={() => { setSelected(editing); setEditing(null); setAction("reverse"); }}>Reverse sale</button></div>}
               <div className="dialog-actions">
-                <button className="secondary" type="button" onClick={() => setEditing(null)} disabled={update.isPending}>Cancel</button>
-                <button className="primary" type="submit" disabled={!online || update.isPending}>{update.isPending ? "Savingâ€¦" : "Save changes"}</button>
+                <button className="secondary" type="button" onClick={() => setHistoryOpen(true)} disabled={!online}>History</button>
+              <button className="primary" type="submit" disabled={!online || update.isPending}>{update.isPending ? "Saving..." : "Save changes"}</button>
               </div>
             </form>
           )}
-        </Dialog>
+        </Modal>
       )}
       {selected && (
-        <Dialog
+        <Modal
           title={selected.item_code}
-          close={() => {
+          onClose={() => {
             setSelected(null);
             setAction(null);
           }}
@@ -641,9 +577,6 @@ export function InventoryPage({ online }: { online: boolean }) {
                 />
               </label>
               <div className="dialog-actions">
-                <button className="secondary" onClick={() => setAction(null)}>
-                  Cancel
-                </button>
                 <button
                   className="primary"
                   disabled={
@@ -652,7 +585,7 @@ export function InventoryPage({ online }: { online: boolean }) {
                   onClick={() => change.mutate()}
                 >
                   {change.isPending
-                    ? "Savingâ€¦"
+                    ? "Saving..."
                     : action === "return"
                       ? "Confirm return"
                       : "Confirm reversal"}
@@ -660,7 +593,7 @@ export function InventoryPage({ online }: { online: boolean }) {
               </div>
             </div>
           )}
-        </Dialog>
+        </Modal>
       )}
     </>
   );

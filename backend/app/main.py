@@ -481,14 +481,11 @@ def inventory_history(item_id: UUID, db: Session = Depends(get_db), _user: User 
             "event_type": EventType.PURCHASED if index == 0 else EventType.CORRECTION,
             "event_date": revision.purchase_date,
             "recorded_at": revision.created_at,
-            "reason": revision.reason,
             "purchase_date": revision.purchase_date,
             "purchase_price_paise": revision.purchase_price_paise,
             "previous_purchase_date": previous.purchase_date if previous else None,
             "previous_purchase_price_paise": previous.purchase_price_paise if previous else None,
         })
-    events = db.scalars(select(InventoryEvent).where(InventoryEvent.inventory_item_id == item.id, InventoryEvent.event_type != EventType.PURCHASED, InventoryEvent.event_type != EventType.CORRECTION).order_by(InventoryEvent.event_date, InventoryEvent.created_at, InventoryEvent.id)).all()
-    entries.extend({"event_type": event.event_type, "event_date": event.event_date, "recorded_at": event.created_at, "reason": event.reason} for event in events)
     entries.sort(key=lambda entry: (entry["event_date"], entry["recorded_at"]))
     return {"item_id": item.id, "entries": entries}
 

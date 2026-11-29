@@ -19,43 +19,31 @@ export function BusyButton({
   );
 }
 
-function stripModalCancelButtons(node: React.ReactNode): React.ReactNode {
-  return React.Children.map(node, (child) => {
-    if (!React.isValidElement(child)) return child;
-    if (
-      child.type === "button" &&
-      typeof child.props.children === "string" &&
-      child.props.children.trim() === "Cancel"
-    )
-      return null;
-    return child.props.children
-      ? React.cloneElement(
-          child,
-          undefined,
-          stripModalCancelButtons(child.props.children),
-        )
-      : child;
-  });
-}
-
 export function Modal({
   title,
   description,
+  headerAction,
   children,
   onClose,
 }: {
   title: string;
   description?: string;
+  headerAction?: React.ReactNode;
   children: React.ReactNode;
   onClose: () => void;
 }) {
   const closeRef = useRef<HTMLButtonElement>(null);
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
   useEffect(() => {
     closeRef.current?.focus();
-    const key = (event: KeyboardEvent) => event.key === "Escape" && onClose();
+    const key = (event: KeyboardEvent) =>
+      event.key === "Escape" && onCloseRef.current();
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [onClose]);
+  }, []);
   return (
     <div
       className="modal-backdrop"
@@ -69,9 +57,12 @@ export function Modal({
         aria-labelledby="modal-title"
       >
         <div className="modal-heading">
-          <div>
-            <h2 id="modal-title">{title}</h2>
-            {description && <p className="muted">{description}</p>}
+          <div className="dialog-title-row">
+            <div>
+              <h2 id="modal-title">{title}</h2>
+              {description && <p className="muted">{description}</p>}
+            </div>
+            {headerAction}
           </div>
           <button
             ref={closeRef}
@@ -82,7 +73,7 @@ export function Modal({
             <X size={18} />
           </button>
         </div>
-        {stripModalCancelButtons(children)}
+        {children}
       </section>
     </div>
   );

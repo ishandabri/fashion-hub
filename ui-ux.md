@@ -51,7 +51,7 @@ PWA registration, update-check, and activation failures must not be shown to the
 
 Every data-driven view needs loading, empty, error, success, and provisional-data states. Destructive actions require confirmation. Warnings must be non-blocking unless the action is unsafe. Use accessible labels, semantic controls, keyboard support, clear validation, and color-independent status communication.
 
-Modal dialogs use the top-right X as their dismissal control; do not repeat it with a footer Cancel button. Keep meaningful secondary actions such as Delete and Retry visible.
+Modal dialogs use the top-right X as their only dismissal control; never add a redundant footer Cancel button. Keep meaningful actions such as Save, Delete, Retry, and Back to edit visible. Inventory History is read-only purchase history only and has no notes field.
 
 Recurring expenses use a pause icon for active rules and a play icon for paused rules. Resuming takes effect from the current business month and preserves the pause interval in history.
 

@@ -79,7 +79,6 @@ class InventoryHistoryEntry(BaseModel):
     event_type: str
     event_date: date
     recorded_at: datetime
-    reason: str | None = None
     purchase_date: date | None = None
     purchase_price_paise: int | None = None
     previous_purchase_date: date | None = None

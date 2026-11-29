@@ -8,7 +8,7 @@ Dashboard visual rule: right-align the compact month control in the title row, t
 
 ## Foundation
 
-Inventory correction history uses the existing edit dialog. A compact History action replaces the dialog body with a read-only timeline; purchase corrections show the corrected and previous purchase values. Saving a changed purchase date or cost first shows a clear historical-report warning.
+Inventory correction history uses the existing edit dialog. A compact History action replaces the dialog body with a read-only purchase-revision timeline; purchase corrections show the corrected and previous purchase values, with no notes field. Saving a changed purchase date or cost first shows a clear historical-report warning. Modal dismissal uses only the top-right X; Back to edit is in-modal navigation.
 
 - Component system: shadcn/ui only.
 - Icons: shadcn-compatible icons only.
