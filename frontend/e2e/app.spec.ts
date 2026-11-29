@@ -117,6 +117,20 @@ test("keeps date and month fields inside mobile layouts", async ({ page }) => {
   await expectNoHorizontalOverflow(page);
 });
 
+test("keeps date and month fields compact on iPad in either orientation", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "ipad", "This assertion verifies the iPad touch viewport.");
+  for (const viewport of [{ width: 834, height: 1194 }, { width: 1194, height: 834 }]) {
+    await page.setViewportSize(viewport);
+    await page.goto("/dashboard", { waitUntil: "networkidle" });
+    await expectTemporalControlsWebKitSafe(page);
+    await expectNoHorizontalOverflow(page);
+
+    await page.getByRole("link", { name: "Entries" }).click();
+    await expectTemporalControlsWebKitSafe(page);
+    await expectNoHorizontalOverflow(page);
+  }
+});
+
 test("keeps login controls at 16px on mobile", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await page.goto("/", { waitUntil: "networkidle" });
