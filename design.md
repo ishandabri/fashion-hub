@@ -16,6 +16,7 @@ Inventory correction history uses the existing edit dialog. Sales and expense ed
 - Product form: mobile-first progressive web app.
 - Mobile form controls: render interactive inputs, selects, and textareas at a minimum of 16 CSS pixels; labels may use the compact body scale.
 - Financial figures: tabular numerals.
+- Wider-screen report filters use fixed contextual widths rather than stretching across the records panel; mobile filters remain full-width or equal-column controls for touch usability.
 
 ## Semantic tokens
 

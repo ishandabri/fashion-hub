@@ -26,6 +26,7 @@ Dashboard hierarchy: keep the month control right-aligned in the Dashboard title
 - Entry History: Sales and expenses show field-level audit changes in a read-only History view. Archived entries are available through an Archived filter and open directly in read-only History.
 - Return or reverse: preserve original events, require confirmation, update historical reports, and explain that daily sales must be corrected separately.
 - Expenses: use tabs for Sales and Expenses. Each expense is entered manually; do not show recurring-expense setup, pause, resume, or version controls.
+- Entries responsive layout: reuse the Inventory workspace pattern. Below 521px, stack the entry form and records; between 521px and 899px, compact the form into a responsive grid (including landscape); from 900px upward, use a two-column workspace with a readable sticky entry form and flexible records/results column. Sales report month is independent from the date currently being entered.
 
 ## Responsive behavior
 

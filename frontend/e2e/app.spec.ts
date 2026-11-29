@@ -43,7 +43,6 @@ test.beforeEach(async ({ page }) => {
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/dashboard/);
 });
-
 test("shows dashboard KPIs and P&L", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
   await expect(page.getByText("Sales", { exact: true })).toBeVisible();
@@ -218,4 +217,58 @@ test("uses a 2x2 inventory toolbar on mobile", async ({ page }) => {
 test("defaults inventory status to in stock", async ({ page }) => {
   await page.getByRole("link", { name: "Inventory" }).click();
   await expect(page.getByLabel("Status")).toHaveValue("IN_STOCK");
+});
+
+test("uses the inventory workspace pattern for Entries across orientations", async ({ page }) => {
+  await page.getByRole("link", { name: "Entries" }).click();
+  for (const viewport of [
+    { width: 390, height: 844 },
+    { width: 844, height: 390 },
+    { width: 834, height: 1194 },
+    { width: 1194, height: 834 },
+    { width: 1440, height: 900 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await expectNoHorizontalOverflow(page);
+    await expect(page.locator(".entries-workspace")).toBeVisible();
+    await expect(page.locator('input[type="date"]')).toBeVisible();
+    const layout = await page.locator(".entries-workspace").evaluate((element) => {
+      const style = getComputedStyle(element);
+      const entry = getComputedStyle(element.querySelector(".entries-entry")!);
+      return { columns: style.gridTemplateColumns, position: entry.position };
+    });
+    if (viewport.width >= 900) {
+      expect(layout.columns).toMatch(/^\s*360px\s/);
+      expect(layout.position).toBe("sticky");
+    }
+  }
+});
+
+test("keeps the Sales report month independent from the entry date", async ({ page }) => {
+  await page.getByRole("link", { name: "Entries" }).click();
+  const reportMonth = page.getByLabel("Month");
+  const entryDate = page.getByLabel("Date");
+  const initialMonth = await reportMonth.inputValue();
+  await entryDate.fill("2026-02-14");
+  await expect(reportMonth).toHaveValue(initialMonth);
+  await expect(entryDate).toHaveValue("2026-02-14");
+});
+
+test("sizes Entries filters to their context", async ({ page }) => {
+  await page.getByRole("link", { name: "Entries" }).click();
+  for (const viewport of [{ width: 390, height: 844 }, { width: 620, height: 900 }, { width: 1440, height: 900 }]) {
+    await page.setViewportSize(viewport);
+    const month = page.locator(".entries-filter-month input");
+    const view = page.locator(".entries-filter-view select");
+    if (viewport.width <= 520) {
+      await expect(month).toHaveCSS("width", "174px");
+      await expect(view).toHaveCSS("width", "174px");
+    } else {
+      await expect(month).toHaveCSS("width", "190px");
+      await expect(view).toHaveCSS("width", "180px");
+    }
+    await expectNoHorizontalOverflow(page);
+  }
+  await page.getByRole("tab", { name: "Expenses" }).click();
+  await expect(page.locator(".entries-filter-view select")).toHaveCSS("width", "180px");
 });
