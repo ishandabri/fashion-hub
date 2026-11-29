@@ -322,7 +322,7 @@ export function InventoryPage({ online }: { online: boolean }) {
                 e.currentTarget.form?.requestSubmit();
               }
             }}
-            placeholder="Whole rupees"
+            placeholder="₹ amount"
             required
           />
         </label>
