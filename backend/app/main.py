@@ -455,6 +455,13 @@ def get_item(item_id: UUID, db: Session) -> InventoryItem:
     return item
 
 
+def require_active_item(item_id: UUID, db: Session) -> InventoryItem:
+    item = get_item(item_id, db)
+    if item.archived_at is not None:
+        raise HTTPException(status_code=409, detail="Archived inventory items cannot be changed")
+    return item
+
+
 @app.delete("/api/v1/inventory/{item_id}", status_code=204)
 def archive_inventory(item_id: UUID, expected_version: int = Query(..., ge=1), db: Session = Depends(get_db), user: User = Depends(current_user)):
     item = get_item(item_id, db)
@@ -471,7 +478,7 @@ def archive_inventory(item_id: UUID, expected_version: int = Query(..., ge=1), d
 
 @app.post("/api/v1/inventory/{item_id}/sell", response_model=InventoryResponse)
 def sell_item(item_id: UUID, payload: SellRequest, db: Session = Depends(get_db), user: User = Depends(current_user)):
-    item = get_item(item_id, db)
+    item = require_active_item(item_id, db)
     if payload.expected_version is not None and payload.expected_version != item.version:
         raise HTTPException(status_code=409, detail="Inventory item changed elsewhere")
     if item.current_status != InventoryStatus.IN_STOCK:
@@ -543,7 +550,7 @@ def inventory_history(item_id: UUID, db: Session = Depends(get_db), _user: User 
 
 @app.post("/api/v1/inventory/{item_id}/return", response_model=InventoryResponse)
 def return_item(item_id: UUID, payload: ReturnRequest, db: Session = Depends(get_db), user: User = Depends(current_user)):
-    item = get_item(item_id, db)
+    item = require_active_item(item_id, db)
     if payload.expected_version is not None and payload.expected_version != item.version:
         raise HTTPException(status_code=409, detail="Inventory item changed elsewhere")
     if item.current_status != InventoryStatus.SOLD:
@@ -561,7 +568,7 @@ def return_item(item_id: UUID, payload: ReturnRequest, db: Session = Depends(get
 
 @app.post("/api/v1/inventory/{item_id}/reverse-sale", response_model=InventoryResponse)
 def reverse_sale(item_id: UUID, payload: ReverseSaleRequest, db: Session = Depends(get_db), user: User = Depends(current_user)):
-    item = get_item(item_id, db)
+    item = require_active_item(item_id, db)
     if payload.expected_version is not None and payload.expected_version != item.version:
         raise HTTPException(status_code=409, detail="Inventory item changed elsewhere")
     if item.current_status != InventoryStatus.SOLD:
@@ -609,15 +616,42 @@ def preview_inventory_import(file: UploadFile, db: Session = Depends(get_db), _u
     existing = {code for code, in db.execute(select(InventoryItem.item_code_normalized)).all()}
     seen: set[str] = set(); errors: list[dict] = []; warnings: list[dict] = []
     for index, row in enumerate(rows, start=2):
-        code = " ".join((row.get("item_code") or "").split()).casefold()
-        if not code: errors.append({"row": index, "message": "item_code is required"}); continue
-        if code in existing or code in seen: errors.append({"row": index, "message": "Duplicate item code"})
-        seen.add(code)
-        try: date.fromisoformat(row.get("purchase_date", "")); int(round(float(row.get("purchase_price_paise", ""))))
-        except (ValueError, TypeError): errors.append({"row": index, "message": "Valid purchase_date and purchase_price_paise are required"})
-        if (row.get("status") or "IN_STOCK") == "SOLD" and not row.get("sold_date"):
-            errors.append({"row": index, "message": "Sold item requires sold_date"})
+        try:
+            validate_import_row(row, existing, seen)
+        except ValueError as error:
+            errors.append({"row": index, "message": str(error)})
     return {"rows": rows, "errors": errors, "warnings": warnings, "total_rows": len(rows), "ready": not errors}
+
+
+def validate_import_row(row: dict, existing: set[str], seen: set[str]) -> tuple[str, date, int, str, date | None]:
+    code = " ".join(str(row.get("item_code") or "").split())
+    normalized = code.casefold()
+    if not normalized:
+        raise ValueError("item_code is required")
+    if normalized in existing or normalized in seen:
+        raise ValueError("Duplicate item code")
+    try:
+        purchase_date = date.fromisoformat(str(row.get("purchase_date") or ""))
+        price = int(str(row.get("purchase_price_paise") or ""))
+    except (ValueError, TypeError):
+        raise ValueError("Valid purchase_date and integer purchase_price_paise are required") from None
+    if price < 0 or purchase_date > business_today():
+        raise ValueError("Purchase date cannot be in the future and price cannot be negative")
+    status_value = str(row.get("status") or "IN_STOCK")
+    if status_value not in {InventoryStatus.IN_STOCK, InventoryStatus.SOLD}:
+        raise ValueError("status must be IN_STOCK or SOLD")
+    sold_date = None
+    if status_value == InventoryStatus.SOLD:
+        if not row.get("sold_date"):
+            raise ValueError("Sold item requires sold_date")
+        try:
+            sold_date = date.fromisoformat(str(row["sold_date"]))
+        except (ValueError, TypeError):
+            raise ValueError("Sold item requires a valid sold_date") from None
+        if sold_date < purchase_date or sold_date > business_today():
+            raise ValueError("sold_date must be between purchase_date and today")
+    seen.add(normalized)
+    return code, purchase_date, price, status_value, sold_date
 
 
 @app.post("/api/v1/inventory/import/commit")
@@ -630,19 +664,12 @@ def commit_inventory_import(payload: dict, db: Session = Depends(get_db), user: 
     existing = {code for code, in db.execute(select(InventoryItem.item_code_normalized)).all()}
     try:
         for row in rows:
-            code = " ".join(str(row.get("item_code") or "").split())
+            code, purchase_date, price, status_value, sold_date = validate_import_row(row, existing, set())
             normalized = code.casefold()
-            purchase_date = date.fromisoformat(str(row["purchase_date"]))
-            price = int(str(row["purchase_price_paise"]))
-            if not code or normalized in existing or purchase_date > business_today() or price < 0:
-                raise ValueError("Invalid or duplicate inventory row")
             item = InventoryItem(item_code=code, item_code_normalized=normalized, purchase_date=purchase_date, purchase_price_paise=price)
             item.events.append(InventoryEvent(event_type=EventType.PURCHASED, event_date=purchase_date, reason="CSV import"))
             item.purchase_revisions.append(InventoryPurchaseRevision(revision_number=1, purchase_date=purchase_date, purchase_price_paise=price, reason="CSV import", created_by=user.id))
-            if str(row.get("status") or "IN_STOCK") == "SOLD":
-                if not row.get("sold_date"): raise ValueError("Sold row requires sold_date")
-                sold_date = date.fromisoformat(str(row["sold_date"]))
-                if sold_date < purchase_date or sold_date > business_today(): raise ValueError("Invalid sold_date")
+            if status_value == InventoryStatus.SOLD:
                 item.current_status = InventoryStatus.SOLD
                 item.events.append(InventoryEvent(event_type=EventType.SOLD, event_date=sold_date, reason="CSV import"))
             db.add(item); existing.add(normalized)

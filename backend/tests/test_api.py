@@ -97,6 +97,16 @@ def test_inventory_archive_hides_item_and_preserves_history():
         assert client.post("/api/v1/inventory", json={"item_code": "ARCHIVE-001", "purchase_date": "2026-11-11", "purchase_price_paise": 11000}).status_code == 409
 
 
+def test_archived_inventory_rejects_stock_actions():
+    with TestClient(app) as client:
+        login(client)
+        created = client.post("/api/v1/inventory", json={"item_code": "ARCHIVE-ACTIONS", "purchase_date": "2026-11-10", "purchase_price_paise": 10000}).json()
+        assert client.delete(f"/api/v1/inventory/{created['id']}?expected_version={created['version']}").status_code == 204
+        assert client.post(f"/api/v1/inventory/{created['id']}/sell", json={"sold_date": "2026-11-11"}).status_code == 409
+        assert client.post(f"/api/v1/inventory/{created['id']}/return", json={"return_date": "2026-11-11"}).status_code == 409
+        assert client.post(f"/api/v1/inventory/{created['id']}/reverse-sale", json={"reversal_date": "2026-11-11", "reason": "Correction"}).status_code == 409
+
+
 def test_inventory_history_preserves_original_and_correction_and_restates_report():
     with TestClient(app) as client:
         login(client)
@@ -159,6 +169,26 @@ def test_inventory_search_and_cursor_pagination():
         second = client.get(f"/api/v1/inventory?search=ABC&limit=25&cursor={first_page['next_cursor']}")
         assert len(second.json()["items"]) == 2
         assert {item["item_code"] for item in second.json()["items"]} == {f"ABC-{index:03d}" for index in range(27)} - {item["item_code"] for item in first_page["items"]}
+
+
+def test_inventory_import_preview_and_commit_share_validation():
+    with TestClient(app) as client:
+        login(client)
+        decimal_csv = b"item_code,purchase_date,purchase_price_paise,status,sold_date\nDECIMAL-001,2026-11-01,125.5,IN_STOCK,\n"
+        preview = client.post("/api/v1/inventory/import/preview", files={"file": ("inventory.csv", decimal_csv, "text/csv")})
+        assert preview.status_code == 200
+        assert preview.json()["ready"] is False
+        assert "integer purchase_price_paise" in preview.json()["errors"][0]["message"]
+        commit = client.post("/api/v1/inventory/import/commit", json={"filename": "inventory.csv", "rows": [{"item_code": "DECIMAL-001", "purchase_date": "2026-11-01", "purchase_price_paise": "125.5", "status": "IN_STOCK", "sold_date": ""}]})
+        assert commit.status_code == 422
+        assert client.get("/api/v1/inventory").json()["items"] == []
+
+        valid_csv = b"item_code,purchase_date,purchase_price_paise,status,sold_date\nVALID-001,2026-11-01,12500,IN_STOCK,\n"
+        valid_preview = client.post("/api/v1/inventory/import/preview", files={"file": ("inventory.csv", valid_csv, "text/csv")})
+        assert valid_preview.json()["ready"] is True
+        valid_commit = client.post("/api/v1/inventory/import/commit", json={"filename": "inventory.csv", "rows": valid_preview.json()["rows"]})
+        assert valid_commit.status_code == 200
+        assert valid_commit.json()["committed_rows"] == 1
 
 
 def test_expenses_and_dashboard_include_manual_expense_totals():

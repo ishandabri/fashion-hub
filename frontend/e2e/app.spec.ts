@@ -70,10 +70,37 @@ test("shows the compact 12-month P&L chart in detailed reports", async ({ page }
 test("navigates between primary pages", async ({ page }) => {
   await page.getByRole("link", { name: "Entries" }).click();
   await expect(page.getByRole("heading", { name: "Entries" })).toBeVisible();
-  await page.getByRole("tab", { name: "Recurring expenses" }).click();
-  await expect(page.getByRole("heading", { name: "Add recurring expense" })).toBeVisible();
+  await page.getByRole("tab", { name: "Expenses" }).click();
+  await expect(page.getByRole("heading", { name: "Record expense" })).toBeVisible();
   await page.getByRole("link", { name: "Inventory" }).click();
   await expect(page.getByRole("heading", { name: "Inventory", exact: true })).toBeVisible();
+});
+
+test("opens archived sales and expenses as history-only", async ({ page }) => {
+  await page.getByRole("link", { name: "Entries" }).click();
+  await page.getByLabel("Total sales amount").fill("100");
+  await page.getByRole("button", { name: "Save sales" }).click();
+  await page.getByRole("button", { name: /2026-/ }).first().click();
+  await page.getByRole("button", { name: "Delete" }).click();
+  await page.getByRole("button", { name: "Confirm delete" }).click();
+  await page.getByLabel("View").selectOption("archived");
+  await page.getByRole("button", { name: /2026-/ }).first().click();
+  await expect(page.getByRole("heading", { name: "History" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "‹ Edit sale" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Save changes" })).toHaveCount(0);
+
+  await page.getByRole("tab", { name: "Expenses" }).click();
+  await page.getByLabel("Description").fill("Archived test expense");
+  await page.getByLabel("Amount").fill("50");
+  await page.getByRole("button", { name: "Save expense" }).click();
+  await page.getByRole("button", { name: "Archived test expense" }).click();
+  await page.getByRole("button", { name: "Delete" }).click();
+  await page.getByRole("button", { name: "Confirm delete" }).click();
+  await page.getByLabel("View").selectOption("archived");
+  await page.getByRole("button", { name: "Archived test expense" }).click();
+  await expect(page.getByRole("heading", { name: "History" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "‹ Edit expense" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Save changes" })).toHaveCount(0);
 });
 
 test("shows authenticated build diagnostics outside primary navigation", async ({ page }) => {
@@ -98,13 +125,7 @@ test("keeps date and month fields inside mobile layouts", async ({ page }) => {
   await expectTemporalControlsWebKitSafe(page);
   await expectNoHorizontalOverflow(page);
 
-  await page.getByRole("tab", { name: "Recurring expenses" }).click();
-  await expect(page.locator('input[type="month"]')).toBeVisible();
-  await expectMobileFormControlsAtLeast16px(page);
-  await expectTemporalControlsWebKitSafe(page);
-  await expectNoHorizontalOverflow(page);
-
-  await page.getByRole("tab", { name: "Other expenses" }).click();
+  await page.getByRole("tab", { name: "Expenses" }).click();
   await expect(page.locator('input[type="date"]')).toBeVisible();
   await expectMobileFormControlsAtLeast16px(page);
   await expectTemporalControlsWebKitSafe(page);
