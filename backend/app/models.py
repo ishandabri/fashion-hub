@@ -82,6 +82,8 @@ class InventoryItem(Base):
     version: Mapped[int] = mapped_column(Integer, default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
+    archived_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     events: Mapped[list["InventoryEvent"]] = relationship(back_populates="item", cascade="all, delete-orphan")
     purchase_revisions: Mapped[list["InventoryPurchaseRevision"]] = relationship(back_populates="item", cascade="all, delete-orphan")
 

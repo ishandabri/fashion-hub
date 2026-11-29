@@ -32,6 +32,23 @@ def test_daily_sales_duplicate_and_negative_validation():
         assert client.post("/api/v1/sales", json={**payload, "sale_date": "2026-11-20", "amount_paise": -1}).status_code == 422
 
 
+def test_sales_and_expense_history_and_archived_filters():
+    with TestClient(app) as client:
+        login(client)
+        sale = client.post("/api/v1/sales", json={"sale_date": "2026-11-20", "amount_paise": 50000}).json()
+        assert client.patch(f"/api/v1/sales/{sale['id']}", json={"sale_date": "2026-11-20", "amount_paise": 65000, "expected_version": sale["version"]}).status_code == 200
+        update_entry = next(entry for entry in client.get(f"/api/v1/sales/{sale['id']}/history").json()["entries"] if entry["action"] == "UPDATE")
+        assert update_entry["old_values"]["amount_paise"] == 50000
+        assert client.delete(f"/api/v1/sales/{sale['id']}?expected_version=2").status_code == 204
+        assert client.get("/api/v1/sales?month=2026-11").json() == []
+        assert len(client.get("/api/v1/sales?month=2026-11&archived=true").json()) == 1
+
+        expense = client.post("/api/v1/expenses", json={"expense_date": "2026-11-20", "category": "Transport", "description": "Delivery", "amount_paise": 25000}).json()
+        assert len(client.get(f"/api/v1/expenses/{expense['id']}/history").json()["entries"]) == 1
+        assert client.delete(f"/api/v1/expenses/{expense['id']}?expected_version={expense['version']}").status_code == 204
+        assert client.get("/api/v1/expenses?archived=true").json()[0]["id"] == expense["id"]
+
+
 def test_inventory_purchase_sale_return():
     with TestClient(app) as client:
         login(client)
@@ -65,6 +82,19 @@ def test_inventory_card_edit_updates_item():
         updated = client.patch(f"/api/v1/inventory/{created['id']}", json={"item_code": "EDIT-001", "purchase_date": "2026-11-09", "purchase_price_paise": 12500, "expected_version": created["version"], "confirm_historical_correction": True})
         assert updated.status_code == 200
         assert updated.json()["purchase_price_paise"] == 12500
+
+
+def test_inventory_archive_hides_item_and_preserves_history():
+    with TestClient(app) as client:
+        login(client)
+        created = client.post("/api/v1/inventory", json={"item_code": "ARCHIVE-001", "purchase_date": "2026-11-10", "purchase_price_paise": 10000}).json()
+        response = client.delete(f"/api/v1/inventory/{created['id']}?expected_version={created['version']}")
+        assert response.status_code == 204
+        assert not any(item["item_code"] == "ARCHIVE-001" for item in client.get("/api/v1/inventory").json()["items"])
+        history = client.get(f"/api/v1/inventory/{created['id']}/history")
+        assert history.status_code == 200
+        assert history.json()["entries"][0]["purchase_price_paise"] == 10000
+        assert client.post("/api/v1/inventory", json={"item_code": "ARCHIVE-001", "purchase_date": "2026-11-11", "purchase_price_paise": 11000}).status_code == 409
 
 
 def test_inventory_history_preserves_original_and_correction_and_restates_report():
@@ -131,16 +161,15 @@ def test_inventory_search_and_cursor_pagination():
         assert {item["item_code"] for item in second.json()["items"]} == {f"ABC-{index:03d}" for index in range(27)} - {item["item_code"] for item in first_page["items"]}
 
 
-def test_expenses_and_dashboard_include_expense_totals():
+def test_expenses_and_dashboard_include_manual_expense_totals():
     with TestClient(app) as client:
         login(client)
         assert client.post("/api/v1/recurring-expenses", json={"expense_name": "Rent", "category": "Rent", "amount_paise": 1500000, "effective_start_month": "2026-11-01"}).status_code == 201
         assert client.post("/api/v1/expenses", json={"expense_date": "2026-11-19", "category": "Transport", "description": "Delivery", "amount_paise": 25000}).status_code == 201
         assert client.get("/api/v1/recurring-expenses").status_code == 200
         dashboard = client.get("/api/v1/reports/dashboard?month=2026-11").json()
-        assert dashboard["recurring_expenses_paise"] == 1500000
         assert dashboard["other_expenses_paise"] == 25000
-        assert dashboard["net_operating_profit_paise"] == -1525000
+        assert dashboard["net_operating_profit_paise"] == -25000
 
 
 def test_dashboard_cogs_and_inventory_value():
@@ -164,7 +193,7 @@ def test_dashboard_closing_inventory_uses_selected_month_end():
         assert november["closing_inventory_paise"] == 0
 
 
-def test_pausing_recurring_expense_stops_future_months_and_preserves_history():
+def test_legacy_recurring_expense_does_not_affect_reports():
     with TestClient(app) as client:
         login(client)
         created = client.post("/api/v1/recurring-expenses", json={"expense_name": "Rent", "amount_paise": 10000, "effective_start_month": "2026-11-01"})
@@ -175,11 +204,11 @@ def test_pausing_recurring_expense_stops_future_months_and_preserves_history():
         assert paused.json()["paused_from_month"] == "2026-12-01"
         november = client.get("/api/v1/reports/dashboard?month=2026-11").json()
         december = client.get("/api/v1/reports/dashboard?month=2026-12").json()
-        assert november["recurring_expenses_paise"] == 10000
+        assert november["recurring_expenses_paise"] == 0
         assert december["recurring_expenses_paise"] == 0
 
 
-def test_resuming_recurring_expense_restarts_from_current_month_without_rewriting_pause_history():
+def test_legacy_recurring_expense_history_is_preserved_but_not_reported():
     with TestClient(app) as client:
         login(client)
         created = client.post("/api/v1/recurring-expenses", json={"expense_name": "Rent", "amount_paise": 10000, "effective_start_month": "2026-10-01"}).json()
@@ -189,16 +218,16 @@ def test_resuming_recurring_expense_restarts_from_current_month_without_rewritin
         assert resumed.json()["is_active"] is True
         assert resumed.json()["paused_from_month"] == "2026-11-01"
         assert resumed.json()["resumed_from_month"] == "2026-11-01"
-        assert client.get("/api/v1/reports/dashboard?month=2026-10").json()["recurring_expenses_paise"] == 10000
-        assert client.get("/api/v1/reports/dashboard?month=2026-11").json()["recurring_expenses_paise"] == 10000
+        assert client.get("/api/v1/reports/dashboard?month=2026-10").json()["recurring_expenses_paise"] == 0
+        assert client.get("/api/v1/reports/dashboard?month=2026-11").json()["recurring_expenses_paise"] == 0
 
 
-def test_editing_recurring_expense_creates_salary_version():
+def test_legacy_recurring_expense_versions_do_not_affect_reports():
     with TestClient(app) as client:
         login(client)
         created = client.post("/api/v1/recurring-expenses", json={"expense_name": "Salary", "amount_paise": 10000, "effective_start_month": "2026-11-01"}).json()
         edited = client.patch(f"/api/v1/recurring-expenses/{created['id']}", json={"expense_name": "Salary", "amount_paise": 15000, "effective_start_month": "2026-12-01"})
         assert edited.status_code == 200
-        assert client.get("/api/v1/reports/dashboard?month=2026-11").json()["recurring_expenses_paise"] == 10000
-        assert client.get("/api/v1/reports/dashboard?month=2026-12").json()["recurring_expenses_paise"] == 15000
+        assert client.get("/api/v1/reports/dashboard?month=2026-11").json()["recurring_expenses_paise"] == 0
+        assert client.get("/api/v1/reports/dashboard?month=2026-12").json()["recurring_expenses_paise"] == 0
 

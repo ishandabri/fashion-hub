@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Download, Upload } from "lucide-react";
+import { AlertCircle, Download, Trash2, Upload } from "lucide-react";
 import {
   useInfiniteQuery,
   useMutation,
@@ -78,6 +78,7 @@ export function InventoryPage({ online }: { online: boolean }) {
   const [editing, setEditing] = useState<Item | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [correctionConfirm, setCorrectionConfirm] = useState(false);
+  const [archiveConfirm, setArchiveConfirm] = useState(false);
   const [action, setAction] = useState<"return" | "reverse" | null>(null);
   const [reason, setReason] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -159,6 +160,16 @@ export function InventoryPage({ online }: { online: boolean }) {
       qc.invalidateQueries({ queryKey: ["inventory"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       toast.success("Inventory item updated");
+    },
+  });
+  const archive = useMutation({
+    mutationFn: () => api(`/api/v1/inventory/${editing!.id}?expected_version=${editing!.version}`, { method: "DELETE" }),
+    onSuccess: () => {
+      setEditing(null);
+      setArchiveConfirm(false);
+      qc.invalidateQueries({ queryKey: ["inventory"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+      toast.success("Inventory entry archived");
     },
   });
   const sell = useMutation({
@@ -244,6 +255,7 @@ export function InventoryPage({ online }: { online: boolean }) {
     setEditing(item);
     setHistoryOpen(false);
     setCorrectionConfirm(false);
+    setArchiveConfirm(false);
     setCode(item.item_code);
     setDate(item.purchase_date);
     setPrice(Math.round(item.purchase_price_paise / 100).toString());
@@ -482,6 +494,7 @@ export function InventoryPage({ online }: { online: boolean }) {
             setEditing(null);
             setHistoryOpen(false);
             setCorrectionConfirm(false);
+            setArchiveConfirm(false);
           }}
         >
           {historyOpen ? (
@@ -501,22 +514,13 @@ export function InventoryPage({ online }: { online: boolean }) {
                 </div>
               )) : <p className="muted">No history recorded.</p>}
             </div>
-          ) : correctionConfirm ? (
-            <div className="form">
-              <p><strong>Historical correction</strong></p>
-              <p className="muted">This may affect an earlier report. The original record will be preserved.</p>
-              <div className="dialog-actions">
-                <button className="secondary" type="button" onClick={() => setCorrectionConfirm(false)} disabled={update.isPending}>Back to edit</button>
-                <button className="primary" type="button" onClick={() => update.mutate()} disabled={!online || update.isPending}>{update.isPending ? "Saving..." : "Confirm save"}</button>
-              </div>
-            </div>
           ) : (
             <form
               className="form"
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!online) return;
-                if (date !== editing.purchase_date || toPaise(price) !== editing.purchase_price_paise) {
+                if (!correctionConfirm && (date !== editing.purchase_date || toPaise(price) !== editing.purchase_price_paise)) {
                   setCorrectionConfirm(true);
                   return;
                 }
@@ -526,11 +530,14 @@ export function InventoryPage({ online }: { online: boolean }) {
               <label>Item code<input value={code} onChange={(e) => setCode(e.target.value)} required /></label>
               <label>Purchase date<input type="date" value={date} onChange={(e) => setDate(e.target.value)} required /></label>
               <label>Purchase price<input inputMode="numeric" value={price} onChange={(e) => setPrice(e.target.value)} required /></label>
+              {correctionConfirm && <p className="warning-panel" role="status"><AlertCircle size={16} /><span><strong>Historical correction</strong><br />This may affect an earlier report. The original purchase record will be preserved.</span></p>}
+              {archiveConfirm && <p className="warning-panel" role="alert"><strong>Archive this entry?</strong><br />It will leave active inventory and reports, while its history remains preserved.</p>}
               {update.error && <p className="error" role="alert">{(update.error as Error).message}</p>}
               {editing.current_status === "SOLD" && <div className="dialog-actions"><button className="secondary" type="button" disabled={!online} onClick={() => { setSelected(editing); setEditing(null); setAction("return"); }}>Mark returned</button><button className="danger" type="button" disabled={!online} onClick={() => { setSelected(editing); setEditing(null); setAction("reverse"); }}>Reverse sale</button></div>}
               <div className="dialog-actions">
                 <button className="secondary" type="button" onClick={() => setHistoryOpen(true)} disabled={!online}>History</button>
-              <button className="primary" type="submit" disabled={!online || update.isPending}>{update.isPending ? "Saving..." : "Save changes"}</button>
+                {!archiveConfirm ? <button className="danger inventory-delete" type="button" onClick={() => setArchiveConfirm(true)} disabled={!online || archive.isPending}><Trash2 size={16} />Archive</button> : <button className="danger" type="button" onClick={() => archive.mutate()} disabled={!online || archive.isPending}>{archive.isPending ? "Archiving..." : "Confirm archive"}</button>}
+                <button className="primary" type="submit" disabled={!online || update.isPending || archiveConfirm}>{update.isPending ? "Saving..." : correctionConfirm ? "Confirm correction" : "Save changes"}</button>
               </div>
             </form>
           )}

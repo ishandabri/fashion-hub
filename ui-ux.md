@@ -21,9 +21,11 @@ Dashboard hierarchy: keep the month control right-aligned in the Dashboard title
 - Inventory search: place an item-code search field at the top of the page, search as typed with a short debounce, show prefix matches from the server, and append additional records automatically as the user scrolls. Use loading, empty, no-match, and error states.
 - Inventory toolbar: keep Search, Status, Import, and Export together in one desktop row. Import opens a file-selection dialog with Browse; Preview validates the CSV and shows row-level results before any commit.
 - Mark sold: confirm item details and sale date; validate chronology; never create revenue automatically.
-- Edit inventory: keep the existing modal and add a History action. History replaces the modal body and returns to the draft. Changing purchase date or cost requires a compact confirmation warning because it can restate an earlier report; the original record remains visible in History.
+- Edit inventory: keep the existing modal and add a History action. History replaces the modal body and returns to the draft. Changing purchase date or cost requires a compact inline confirmation warning because it can restate an earlier report; the original record remains visible in History. Archive is confirmed inline and preserves the item history.
+- Edit sales and expenses: use one focused edit modal. Delete confirmations stay inside that modal instead of opening a second dialog.
+- Entry History: Sales and expenses show field-level audit changes in a read-only History view. Archived entries are available through an Archived filter and open directly in read-only History.
 - Return or reverse: preserve original events, require confirmation, update historical reports, and explain that daily sales must be corrected separately.
-- Expenses: use tabs for Sales, Recurring Expenses, and Other Expenses.
+- Expenses: use tabs for Sales and Expenses. Each expense is entered manually; do not show recurring-expense setup, pause, resume, or version controls.
 
 ## Responsive behavior
 
@@ -52,6 +54,3 @@ PWA registration, update-check, and activation failures must not be shown to the
 Every data-driven view needs loading, empty, error, success, and provisional-data states. Destructive actions require confirmation. Warnings must be non-blocking unless the action is unsafe. Use accessible labels, semantic controls, keyboard support, clear validation, and color-independent status communication.
 
 Modal dialogs use the top-right X as their only dismissal control; never add a redundant footer Cancel button. Keep meaningful actions such as Save, Delete, Retry, and Back to edit visible. Inventory History is read-only purchase history only and has no notes field.
-
-Recurring expenses use a pause icon for active rules and a play icon for paused rules. Resuming takes effect from the current business month and preserves the pause interval in history.
-

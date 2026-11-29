@@ -57,7 +57,7 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
-The API container applies Alembic migrations before starting. Deployments do not create a database backup before migrations. A migration will stop without changing data if it finds overlapping or non-month-start recurring-expense versions; correct those records deliberately before retrying. Automatic code rollback is skipped when migration files changed.
+The API container applies Alembic migrations before starting. Deployments do not create a database backup before migrations. Automatic code rollback is skipped when migration files changed.
 
 The frontend binds to `127.0.0.1:6001`. Configure the host-managed Cloudflare Tunnel to route the HTTPS hostname to that local address. Keep tunnel credentials outside Git.
 
@@ -98,4 +98,4 @@ The systemd service expects the application at `/home/ishan/projects/fashion-hub
 
 ## Current implementation status
 
-The repository includes the initial runnable foundation, authentication bootstrap, daily sales, recurring and other expenses, effective-month recurring-expense pauses, inventory add/sell/return flows, dashboard basics, PWA metadata, Docker configuration, and systemd backup/restore-verification units. Historical reporting, import/export, and expanded test coverage remain next implementation phases.
+The repository includes the initial runnable foundation, authentication bootstrap, daily sales, manual expenses, inventory add/sell/return flows, dashboard basics, PWA metadata, Docker configuration, and systemd backup/restore-verification units. Historical reporting, import/export, and expanded test coverage remain next implementation phases.

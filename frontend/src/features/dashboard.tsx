@@ -7,7 +7,7 @@ import { indiaBusinessMonth } from "../lib/business-date";
 
 type TrendPoint = { month: string; sales_paise: number; gross_profit_paise: number; net_operating_profit_paise: number };
 type AgeingBucket = { bucket: string; item_count: number; value_paise: number };
-type DashboardData = { month: string; sales_paise: number; purchases_paise: number; cogs_paise: number; gross_profit_paise: number; gross_margin_percentage: number | null; recurring_expenses_paise: number; other_expenses_paise: number; net_operating_profit_paise: number; operating_margin_percentage: number | null; closing_inventory_paise: number; unsold_item_count: number; provisional: boolean; trend?: TrendPoint[]; expense_breakdown?: { category: string; amount_paise: number }[]; ageing_buckets?: AgeingBucket[]; reconciliation?: { opening_inventory_paise: number | null; purchases_paise: number; cogs_paise: number; closing_inventory_paise: number; difference_paise: number | null; warning: boolean } };
+type DashboardData = { month: string; sales_paise: number; purchases_paise: number; cogs_paise: number; gross_profit_paise: number; gross_margin_percentage: number | null; other_expenses_paise: number; net_operating_profit_paise: number; operating_margin_percentage: number | null; closing_inventory_paise: number; unsold_item_count: number; provisional: boolean; trend?: TrendPoint[]; expense_breakdown?: { category: string; amount_paise: number }[]; ageing_buckets?: AgeingBucket[]; reconciliation?: { opening_inventory_paise: number | null; purchases_paise: number; cogs_paise: number; closing_inventory_paise: number; difference_paise: number | null; warning: boolean } };
 
 const ageingOrder = [["0_30", "0–30 days"], ["31_60", "31–60 days"], ["61_90", "61–90 days"], ["90_plus", "90+ days"]] as const;
 
@@ -23,7 +23,7 @@ function shortMonthLabel(month: string, index: number) {
 }
 
 function PnlTable({ data, month }: { data: DashboardData; month: string }) {
-  const rows: [string, number | null][] = [["Sales revenue", data.sales_paise], ["Less: COGS", data.cogs_paise], ["Gross profit", data.gross_profit_paise], ["Gross margin", data.gross_margin_percentage], ["Recurring expenses", data.recurring_expenses_paise], ["Other expenses", data.other_expenses_paise], ["Net operating profit", data.net_operating_profit_paise], ["Operating margin", data.operating_margin_percentage]];
+  const rows: [string, number | null][] = [["Sales revenue", data.sales_paise], ["Less: COGS", data.cogs_paise], ["Gross profit", data.gross_profit_paise], ["Gross margin", data.gross_margin_percentage], ["Expenses", data.other_expenses_paise], ["Net operating profit", data.net_operating_profit_paise], ["Operating margin", data.operating_margin_percentage]];
   return <section className="card" aria-labelledby="monthly-pnl-title"><div className="section-heading"><div><h2 id="monthly-pnl-title">Monthly P&amp;L</h2><p className="muted">{month}{data.provisional ? " · Current month is provisional" : ""}</p></div></div>{rows.map(([label, value]) => <div className="pnl-row" key={label}><span>{label}</span><strong>{label.includes("margin") ? formatPercentage(value) : formatINR(value)}</strong></div>)}</section>;
 }
 

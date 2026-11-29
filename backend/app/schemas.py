@@ -40,6 +40,7 @@ class DailySaleResponse(DailySaleCreate):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
     version: int
+    deleted_at: datetime | None = None
 
 
 class InventoryCreate(BaseModel):
@@ -179,4 +180,17 @@ class OtherExpenseResponse(OtherExpenseCreate):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
     version: int
+    deleted_at: datetime | None = None
+
+
+class AuditHistoryEntry(BaseModel):
+    action: str
+    recorded_at: datetime
+    old_values: dict = {}
+    new_values: dict = {}
+
+
+class AuditHistoryResponse(BaseModel):
+    entity_id: UUID
+    entries: list[AuditHistoryEntry]
 

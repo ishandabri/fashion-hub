@@ -13,7 +13,7 @@ The primary user is a nontechnical shop owner using one secure shared shop login
 ### Primary pages
 
 1. **Dashboard** — current-month P&L, trends, comparisons, and inventory ageing.
-2. **Entries** — Sales, Recurring Expenses, and Other Expenses tabs.
+2. **Entries** — Sales and Expenses tabs.
 3. **Inventory** — item-level stock, sale/return events, ageing, and import.
 
 Secondary settings, import/export, profile, and administration may use dialogs, drawers, or secondary routes.
@@ -22,13 +22,9 @@ Secondary settings, import/export, profile, and administration may use dialogs, 
 
 One total revenue amount per date. Fields: date and amount. Allow explicit zero-sales days, editing, viewing, correction, and confirmed deletion. Daily sales are independent revenue inputs and must never be generated from inventory sale events.
 
-### Recurring expenses
+### Expenses
 
-Configure monthly expense rules with name, category, amount, effective start month, optional end month, and active status. Preserve historical rates through non-overlapping effective-dated versions. Support future changes, historical corrections with confirmation, pause, resume from the current business month, and end. V1 uses full-month amounts without daily proration.
-
-### Other expenses
-
-Record date, category, description, and amount on an accrual basis. Support custom categories, monthly/category filters, edit, delete with confirmation, and monthly totals.
+Record each expense when it occurs with date, category, description, and amount on an accrual basis. There are no recurring-expense rules in the app; the shop owner enters every expense manually. Support custom categories, monthly/category filters, edit, delete with confirmation, and monthly totals.
 
 ### Inventory
 
@@ -42,6 +38,10 @@ Support CSV import with validation, duplicate detection, preview, row errors, tr
 
 Inventory purchase date and cost corrections require explicit confirmation. The original purchase values remain immutable in purchase revision history, and confirmed corrections intentionally restate affected historical reports. Existing items receive a baseline revision from their current stored values during migration. The existing inventory edit dialog provides a read-only History view.
 
+Inventory entries can be archived from the existing edit dialog. Archival removes the item from active inventory, exports, and reports while preserving the item, event history, purchase revisions, and audit record. Sales and expenses use the same single-modal edit workflow; destructive confirmations remain inline rather than opening a second confirmation modal.
+
+Sales and expenses expose field-level audit History from their edit dialogs and provide Active/Archived list filters. Archived entries remain excluded from active reports and open as read-only History views.
+
 Inventory listing supports debounced server-side prefix search by normalized item code and infinite scroll in batches of 25. The backend uses cursor-based continuation internally; the UI has no page controls and appends results as the user approaches the end of the list.
 
 ## Accounting rules
@@ -52,7 +52,7 @@ All money is INR. Store monetary values as integer paise. Use backend-derived re
 - Monthly purchases = purchase costs for items purchased in the month.
 - Monthly COGS = item costs sold in the month minus item costs returned in the month.
 - Gross profit = sales − COGS.
-- Operating expenses = recurring expenses + other expenses.
+- Operating expenses = manually entered expenses.
 - Net operating profit = gross profit − operating expenses.
 - Gross margin = gross profit / sales × 100.
 - Operating margin = net operating profit / sales × 100.
@@ -81,11 +81,11 @@ Infrastructure: Docker, Docker Compose, ARM64-compatible images, one API contain
 
 ## Data model
 
-Use UUID-backed tables for `users`, `daily_sales`, `inventory_items`, `inventory_events`, `recurring_expenses`, `recurring_expense_versions`, `other_expenses`, `expense_categories`, `audit_logs`, and `import_batches`. Enforce foreign keys, WAL mode, busy timeout, indexes, transactional writes, normalized case-insensitive item codes, versioning, and complete audit history. Store UTC timestamps and separate ISO business dates.
+Use UUID-backed tables for `users`, `daily_sales`, `inventory_items`, inventory events, manually entered expenses, expense categories, audit logs, and import batches. Legacy recurring-expense tables may remain for migration compatibility but are not part of the product behavior. Enforce foreign keys, WAL mode, busy timeout, indexes, transactional writes, normalized case-insensitive item codes, versioning, and complete audit history. Store UTC timestamps and separate ISO business dates.
 
 ## API surface
 
-Prefix REST endpoints with `/api/v1`. Include secure auth endpoints, CRUD for sales and expenses, recurring-expense versioning/endpoints, inventory CRUD and event actions, report endpoints, CSV import preview/commit, and inventory/P&L export. Use Pydantic schemas, pagination, filtering, sorting, structured errors, status codes, backend validation, and optimistic concurrency.
+Prefix REST endpoints with `/api/v1`. Include secure auth endpoints, CRUD for sales and manually entered expenses, inventory CRUD and event actions, report endpoints, CSV import preview/commit, and inventory/P&L export. Legacy recurring-expense endpoints may remain available only for migration compatibility and are not used by the app. Use Pydantic schemas, pagination, filtering, sorting, structured errors, status codes, backend validation, and optimistic concurrency.
 
 ## Security
 

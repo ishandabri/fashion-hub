@@ -3,9 +3,10 @@ import { formatCompactINR, formatINR, formatIndianNumber, formatPercentage, MAX_
 
 describe("currency utilities", () => {
   it("converts rupee input to paise exactly", () => {
-    expect(toPaise("12,500.50")).toBe(1250050);
+    expect(toPaise("12,500")).toBe(1250000);
     expect(toPaise("0")).toBe(0);
-    expect(() => toPaise("90071992547409.92")).toThrow("too large");
+    expect(() => toPaise("125.50")).toThrow("whole-rupee");
+    expect(() => toPaise("90071992547410")).toThrow("too large");
   });
 
   it("formats Indian currency", () => {

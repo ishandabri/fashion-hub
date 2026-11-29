@@ -37,6 +37,7 @@ from .schemas import (
     OtherExpenseCreate,
     OtherExpenseUpdate,
     OtherExpenseResponse,
+    AuditHistoryResponse,
     RecurringExpenseCreate,
     RecurringExpensePause,
     RecurringExpenseResponse,
@@ -168,8 +169,8 @@ def me(user: User = Depends(current_user)):
 
 
 @app.get("/api/v1/sales", response_model=list[DailySaleResponse])
-def list_sales(month: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}$"), db: Session = Depends(get_db), _user: User = Depends(current_user)):
-    query = select(DailySale).where(DailySale.deleted_at.is_(None)).order_by(DailySale.sale_date.desc())
+def list_sales(month: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}$"), archived: bool = Query(default=False), db: Session = Depends(get_db), _user: User = Depends(current_user)):
+    query = select(DailySale).where(DailySale.deleted_at.is_not(None) if archived else DailySale.deleted_at.is_(None)).order_by(DailySale.sale_date.desc())
     if month:
         start = date.fromisoformat(f"{month}-01")
         end = date.fromisoformat(f"{month}-28")
@@ -178,7 +179,7 @@ def list_sales(month: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}$")
 
 
 @app.post("/api/v1/sales", response_model=DailySaleResponse, status_code=201)
-def create_sale(payload: DailySaleCreate, db: Session = Depends(get_db), _user: User = Depends(current_user)):
+def create_sale(payload: DailySaleCreate, db: Session = Depends(get_db), user: User = Depends(current_user)):
     if db.scalar(select(DailySale).where(DailySale.sale_date == payload.sale_date, DailySale.deleted_at.is_(None))):
         raise HTTPException(status_code=409, detail="A sales record already exists for this date")
     sale = DailySale(sale_date=payload.sale_date, amount_paise=payload.amount_paise)
@@ -188,14 +189,14 @@ def create_sale(payload: DailySaleCreate, db: Session = Depends(get_db), _user: 
     except IntegrityError:
         db.rollback()
         raise HTTPException(status_code=409, detail="A sales record already exists for this date") from None
-    db.add(AuditLog(entity_type="daily_sale", entity_id=str(sale.id), action="CREATE", new_values_json=json.dumps(payload.model_dump(mode="json"))))
+    db.add(AuditLog(entity_type="daily_sale", entity_id=str(sale.id), action="CREATE", new_values_json=json.dumps(payload.model_dump(mode="json")), user_id=user.id))
     db.commit()
     db.refresh(sale)
     return sale
 
 
 @app.patch("/api/v1/sales/{sale_id}", response_model=DailySaleResponse)
-def update_sale(sale_id: UUID, payload: DailySaleCreate, db: Session = Depends(get_db), _user: User = Depends(current_user)):
+def update_sale(sale_id: UUID, payload: DailySaleCreate, db: Session = Depends(get_db), user: User = Depends(current_user)):
     sale = db.get(DailySale, sale_id)
     if not sale:
         raise HTTPException(status_code=404, detail="Sales record not found")
@@ -206,25 +207,28 @@ def update_sale(sale_id: UUID, payload: DailySaleCreate, db: Session = Depends(g
     existing = db.scalar(select(DailySale).where(DailySale.sale_date == payload.sale_date, DailySale.id != sale_id, DailySale.deleted_at.is_(None)))
     if existing:
         raise HTTPException(status_code=409, detail="A sales record already exists for this date")
+    old = {"sale_date": sale.sale_date.isoformat(), "amount_paise": sale.amount_paise}
     sale.sale_date = payload.sale_date
     sale.amount_paise = payload.amount_paise
     sale.version += 1
-    db.add(AuditLog(entity_type="daily_sale", entity_id=str(sale.id), action="UPDATE", new_values_json=json.dumps(payload.model_dump(mode="json"))))
+    db.add(AuditLog(entity_type="daily_sale", entity_id=str(sale.id), action="UPDATE", old_values_json=json.dumps(old), new_values_json=json.dumps(payload.model_dump(mode="json")), user_id=user.id))
     db.commit()
     db.refresh(sale)
     return sale
 
 
 @app.delete("/api/v1/sales/{sale_id}", status_code=204)
-def delete_sale(sale_id: UUID, db: Session = Depends(get_db), user: User = Depends(current_user)):
+def delete_sale(sale_id: UUID, expected_version: int | None = Query(default=None, ge=1), db: Session = Depends(get_db), user: User = Depends(current_user)):
     sale = db.get(DailySale, sale_id)
     if not sale:
         raise HTTPException(status_code=404, detail="Sales record not found")
     if sale.deleted_at is not None:
         raise HTTPException(status_code=409, detail="Sales record already deleted")
+    if expected_version is not None and expected_version != sale.version:
+        raise HTTPException(status_code=409, detail="Sales record changed elsewhere")
     sale.deleted_at = __import__("datetime").datetime.utcnow()
     sale.deleted_by = user.id
-    db.add(AuditLog(entity_type="daily_sale", entity_id=str(sale.id), action="SOFT_DELETE", old_values_json=json.dumps({"sale_date": sale.sale_date.isoformat(), "amount_paise": sale.amount_paise})))
+    db.add(AuditLog(entity_type="daily_sale", entity_id=str(sale.id), action="SOFT_DELETE", old_values_json=json.dumps({"sale_date": sale.sale_date.isoformat(), "amount_paise": sale.amount_paise}), user_id=user.id))
     db.commit()
 
 
@@ -249,10 +253,12 @@ def list_recurring_expenses(db: Session = Depends(get_db), _user: User = Depends
 
 
 @app.post("/api/v1/recurring-expenses", response_model=RecurringExpenseResponse, status_code=201)
-def create_recurring_expense(payload: RecurringExpenseCreate, db: Session = Depends(get_db), _user: User = Depends(current_user)):
+def create_recurring_expense(payload: RecurringExpenseCreate, db: Session = Depends(get_db), user: User = Depends(current_user)):
     expense = RecurringExpense(expense_name=payload.expense_name, category=payload.category)
     expense.versions.append(RecurringExpenseVersion(amount_paise=payload.amount_paise, effective_start_month=payload.effective_start_month, effective_end_month=payload.effective_end_month))
     db.add(expense)
+    db.flush()
+    db.add(AuditLog(entity_type="recurring_expense", entity_id=str(expense.id), action="CREATE", new_values_json=json.dumps(payload.model_dump(mode="json")), user_id=user.id))
     db.commit()
     db.refresh(expense)
     return {**payload.model_dump(), "id": expense.id, "is_active": expense.is_active, "paused_from_month": expense.paused_from_month, "resumed_from_month": expense.resumed_from_month}
@@ -328,14 +334,16 @@ def update_recurring_expense(expense_id: UUID, payload: RecurringExpenseCreate, 
 
 
 @app.get("/api/v1/expenses", response_model=list[OtherExpenseResponse])
-def list_other_expenses(db: Session = Depends(get_db), _user: User = Depends(current_user)):
-    return list(db.scalars(select(OtherExpense).where(OtherExpense.deleted_at.is_(None)).order_by(OtherExpense.expense_date.desc())).all())
+def list_other_expenses(archived: bool = Query(default=False), db: Session = Depends(get_db), _user: User = Depends(current_user)):
+    return list(db.scalars(select(OtherExpense).where(OtherExpense.deleted_at.is_not(None) if archived else OtherExpense.deleted_at.is_(None)).order_by(OtherExpense.expense_date.desc())).all())
 
 
 @app.post("/api/v1/expenses", response_model=OtherExpenseResponse, status_code=201)
-def create_other_expense(payload: OtherExpenseCreate, db: Session = Depends(get_db), _user: User = Depends(current_user)):
+def create_other_expense(payload: OtherExpenseCreate, db: Session = Depends(get_db), user: User = Depends(current_user)):
     expense = OtherExpense(**payload.model_dump())
     db.add(expense)
+    db.flush()
+    db.add(AuditLog(entity_type="other_expense", entity_id=str(expense.id), action="CREATE", new_values_json=json.dumps(payload.model_dump(mode="json")), user_id=user.id))
     db.commit()
     db.refresh(expense)
     return expense
@@ -344,6 +352,7 @@ def create_other_expense(payload: OtherExpenseCreate, db: Session = Depends(get_
 def update_other_expense(expense_id: UUID, payload: OtherExpenseUpdate, db: Session = Depends(get_db), user: User = Depends(current_user)):
     expense = db.get(OtherExpense, expense_id)
     if not expense: raise HTTPException(status_code=404, detail="Expense not found")
+    if expense.deleted_at is not None: raise HTTPException(status_code=409, detail="Deleted expenses cannot be edited")
     if payload.expected_version != expense.version: raise HTTPException(status_code=409, detail="Expense changed elsewhere")
     old = {"expense_date": expense.expense_date.isoformat(), "category": expense.category, "description": expense.description, "amount_paise": expense.amount_paise}
     for key, value in payload.model_dump(exclude={"expected_version"}).items(): setattr(expense, key, value)
@@ -361,6 +370,32 @@ def delete_other_expense(expense_id: UUID, expected_version: int = Query(..., ge
     db.commit()
 
 
+def audit_history(entity_type: str, entity_id: UUID, db: Session) -> dict:
+    rows = list(db.scalars(select(AuditLog).where(AuditLog.entity_type == entity_type, AuditLog.entity_id == str(entity_id)).order_by(AuditLog.created_at, AuditLog.id)).all())
+    return {"entity_id": entity_id, "entries": [{"action": row.action, "recorded_at": row.created_at, "old_values": json.loads(row.old_values_json or "{}"), "new_values": json.loads(row.new_values_json or "{}")} for row in rows]}
+
+
+@app.get("/api/v1/sales/{sale_id}/history", response_model=AuditHistoryResponse)
+def sales_history(sale_id: UUID, db: Session = Depends(get_db), _user: User = Depends(current_user)):
+    if not db.get(DailySale, sale_id):
+        raise HTTPException(status_code=404, detail="Sales record not found")
+    return audit_history("daily_sale", sale_id, db)
+
+
+@app.get("/api/v1/expenses/{expense_id}/history", response_model=AuditHistoryResponse)
+def expense_history(expense_id: UUID, db: Session = Depends(get_db), _user: User = Depends(current_user)):
+    if not db.get(OtherExpense, expense_id):
+        raise HTTPException(status_code=404, detail="Expense not found")
+    return audit_history("other_expense", expense_id, db)
+
+
+@app.get("/api/v1/recurring-expenses/{expense_id}/history", response_model=AuditHistoryResponse)
+def recurring_expense_history(expense_id: UUID, db: Session = Depends(get_db), _user: User = Depends(current_user)):
+    if not db.get(RecurringExpense, expense_id):
+        raise HTTPException(status_code=404, detail="Recurring expense not found")
+    return audit_history("recurring_expense", expense_id, db)
+
+
 @app.get("/api/v1/inventory", response_model=InventoryPage)
 def list_inventory(
     status_filter: str | None = Query(default=None, alias="status"),
@@ -370,7 +405,7 @@ def list_inventory(
     db: Session = Depends(get_db),
     _user: User = Depends(current_user),
 ):
-    query = select(InventoryItem).order_by(InventoryItem.purchase_date.desc(), InventoryItem.id.desc())
+    query = select(InventoryItem).where(InventoryItem.archived_at.is_(None)).order_by(InventoryItem.purchase_date.desc(), InventoryItem.id.desc())
     if status_filter:
         query = query.where(InventoryItem.current_status == status_filter)
     normalized_search = " ".join(search.split()).casefold() if search else ""
@@ -420,6 +455,20 @@ def get_item(item_id: UUID, db: Session) -> InventoryItem:
     return item
 
 
+@app.delete("/api/v1/inventory/{item_id}", status_code=204)
+def archive_inventory(item_id: UUID, expected_version: int = Query(..., ge=1), db: Session = Depends(get_db), user: User = Depends(current_user)):
+    item = get_item(item_id, db)
+    if item.archived_at is not None:
+        raise HTTPException(status_code=409, detail="Inventory item is already archived")
+    if expected_version != item.version:
+        raise HTTPException(status_code=409, detail="Inventory item changed elsewhere")
+    item.archived_at = __import__("datetime").datetime.utcnow()
+    item.archived_by = user.id
+    item.version += 1
+    db.add(AuditLog(entity_type="inventory_item", entity_id=str(item.id), action="ARCHIVE", old_values_json=json.dumps({"item_code": item.item_code, "current_status": item.current_status}), user_id=user.id))
+    db.commit()
+
+
 @app.post("/api/v1/inventory/{item_id}/sell", response_model=InventoryResponse)
 def sell_item(item_id: UUID, payload: SellRequest, db: Session = Depends(get_db), user: User = Depends(current_user)):
     item = get_item(item_id, db)
@@ -440,12 +489,14 @@ def sell_item(item_id: UUID, payload: SellRequest, db: Session = Depends(get_db)
 @app.patch("/api/v1/inventory/{item_id}", response_model=InventoryResponse)
 def update_inventory(item_id: UUID, payload: InventoryUpdate, db: Session = Depends(get_db), user: User = Depends(current_user)):
     item = get_item(item_id, db)
+    if item.archived_at is not None:
+        raise HTTPException(status_code=409, detail="Archived inventory items cannot be edited")
     if payload.expected_version != item.version:
         raise HTTPException(status_code=409, detail="Inventory item changed elsewhere")
     if payload.purchase_date > business_today():
         raise HTTPException(status_code=422, detail="Purchase date cannot be in the future")
     normalized = payload.item_code.lower()
-    duplicate = db.scalar(select(InventoryItem).where(InventoryItem.item_code_normalized == normalized, InventoryItem.id != item.id))
+    duplicate = db.scalar(select(InventoryItem).where(InventoryItem.item_code_normalized == normalized, InventoryItem.id != item.id, InventoryItem.archived_at.is_(None)))
     if duplicate:
         raise HTTPException(status_code=409, detail="Item code already exists")
     sale_events = list(db.scalars(select(InventoryEvent).where(InventoryEvent.inventory_item_id == item.id, InventoryEvent.event_type == EventType.SOLD)).all())
@@ -529,6 +580,8 @@ def reverse_sale(item_id: UUID, payload: ReverseSaleRequest, db: Session = Depen
 @app.get("/api/v1/inventory/{item_id}/export")
 def export_inventory_item(item_id: UUID, db: Session = Depends(get_db), _user: User = Depends(current_user)):
     item = get_item(item_id, db)
+    if item.archived_at is not None:
+        raise HTTPException(status_code=404, detail="Inventory item not found")
     rows = [["item_code", "purchase_date", "purchase_price_paise", "status"], [item.item_code, item.purchase_date.isoformat(), item.purchase_price_paise, item.current_status]]
     output = io.StringIO(); csv.writer(output).writerows(rows)
     return StreamingResponse(iter([output.getvalue()]), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="inventory-{item.item_code}.csv"'})
@@ -536,7 +589,7 @@ def export_inventory_item(item_id: UUID, db: Session = Depends(get_db), _user: U
 
 @app.get("/api/v1/inventory/export")
 def export_inventory(status_filter: str | None = Query(default=None, alias="status"), db: Session = Depends(get_db), _user: User = Depends(current_user)):
-    query = select(InventoryItem).order_by(InventoryItem.purchase_date.desc())
+    query = select(InventoryItem).where(InventoryItem.archived_at.is_(None)).order_by(InventoryItem.purchase_date.desc())
     if status_filter:
         query = query.where(InventoryItem.current_status == status_filter)
     rows = [["item_code", "purchase_date", "purchase_price_paise", "status"]]
@@ -607,7 +660,7 @@ def dashboard(month: str = Query(pattern=r"^\d{4}-\d{2}$"), db: Session = Depend
     month_end = next_start.fromordinal(next_start.toordinal() - 1)
     sales = db.scalar(select(func.coalesce(func.sum(DailySale.amount_paise), 0)).where(DailySale.deleted_at.is_(None), DailySale.sale_date >= start, DailySale.sale_date < next_start)) or 0
     latest_revision = select(InventoryPurchaseRevision.inventory_item_id, func.max(InventoryPurchaseRevision.revision_number).label("revision_number")).group_by(InventoryPurchaseRevision.inventory_item_id).subquery("latest_purchase_revision")
-    basis = select(InventoryPurchaseRevision).join(latest_revision, (latest_revision.c.inventory_item_id == InventoryPurchaseRevision.inventory_item_id) & (latest_revision.c.revision_number == InventoryPurchaseRevision.revision_number)).subquery("purchase_basis")
+    basis = select(InventoryPurchaseRevision).join(latest_revision, (latest_revision.c.inventory_item_id == InventoryPurchaseRevision.inventory_item_id) & (latest_revision.c.revision_number == InventoryPurchaseRevision.revision_number)).join(InventoryItem, InventoryItem.id == InventoryPurchaseRevision.inventory_item_id).where(InventoryItem.archived_at.is_(None)).subquery("purchase_basis")
     purchases = db.scalar(select(func.coalesce(func.sum(basis.c.purchase_price_paise), 0)).where(basis.c.purchase_date >= start, basis.c.purchase_date < next_start)) or 0
     cogs = db.scalar(
         select(func.coalesce(func.sum(case(
@@ -645,34 +698,25 @@ def dashboard(month: str = Query(pattern=r"^\d{4}-\d{2}$"), db: Session = Depend
         .where(
             ranked_events.c.position == 1,
             ranked_events.c.event_type.in_((EventType.PURCHASED, EventType.RETURNED, EventType.SALE_REVERSED)),
+            InventoryItem.archived_at.is_(None),
         )
     ).one()
     closing, unsold_count = int(closing_row.closing or 0), int(closing_row.count or 0)
     gross = sales - cogs
     other_expenses = db.scalar(select(func.coalesce(func.sum(OtherExpense.amount_paise), 0)).where(OtherExpense.deleted_at.is_(None), OtherExpense.expense_date >= start, OtherExpense.expense_date < next_start)) or 0
-    recurring_expenses = db.scalar(
-        select(func.coalesce(func.sum(RecurringExpenseVersion.amount_paise), 0))
-        .join(RecurringExpense, RecurringExpense.id == RecurringExpenseVersion.recurring_expense_id)
-        .where(
-            RecurringExpenseVersion.effective_start_month <= start,
-            or_(RecurringExpenseVersion.effective_end_month.is_(None), RecurringExpenseVersion.effective_end_month >= start),
-            or_(RecurringExpense.paused_from_month.is_(None), RecurringExpense.paused_from_month > start, RecurringExpense.resumed_from_month <= start),
-        )
-    ) or 0
+    recurring_expenses = 0
     operating_expenses = recurring_expenses + other_expenses
     net_operating_profit = gross - operating_expenses
     opening_events = (select(InventoryEvent.inventory_item_id.label("item_id"), InventoryEvent.event_type.label("event_type"), func.row_number().over(partition_by=InventoryEvent.inventory_item_id, order_by=(effective_event_date.desc(), InventoryEvent.created_at.desc(), InventoryEvent.id.desc())).label("position")).select_from(InventoryEvent).join(basis, basis.c.inventory_item_id == InventoryEvent.inventory_item_id).where(effective_event_date < start, InventoryEvent.event_type != EventType.CORRECTION).cte("opening_inventory_events"))
-    opening_inventory = int(db.execute(select(func.coalesce(func.sum(basis.c.purchase_price_paise), 0)).join(InventoryItem, InventoryItem.id == basis.c.inventory_item_id).join(opening_events, opening_events.c.item_id == InventoryItem.id).where(opening_events.c.position == 1, opening_events.c.event_type.in_((EventType.PURCHASED, EventType.RETURNED, EventType.SALE_REVERSED)))).scalar_one() or 0)
-    stock_rows = db.execute(select(basis.c.purchase_date, basis.c.purchase_price_paise).join(InventoryItem, InventoryItem.id == basis.c.inventory_item_id).join(ranked_events, ranked_events.c.item_id == InventoryItem.id).where(ranked_events.c.position == 1, ranked_events.c.event_type.in_((EventType.PURCHASED, EventType.RETURNED, EventType.SALE_REVERSED)))).all()
+    opening_inventory = int(db.execute(select(func.coalesce(func.sum(basis.c.purchase_price_paise), 0)).join(InventoryItem, InventoryItem.id == basis.c.inventory_item_id).join(opening_events, opening_events.c.item_id == InventoryItem.id).where(opening_events.c.position == 1, opening_events.c.event_type.in_((EventType.PURCHASED, EventType.RETURNED, EventType.SALE_REVERSED)), InventoryItem.archived_at.is_(None))).scalar_one() or 0)
+    stock_rows = db.execute(select(basis.c.purchase_date, basis.c.purchase_price_paise).join(InventoryItem, InventoryItem.id == basis.c.inventory_item_id).join(ranked_events, ranked_events.c.item_id == InventoryItem.id).where(ranked_events.c.position == 1, ranked_events.c.event_type.in_((EventType.PURCHASED, EventType.RETURNED, EventType.SALE_REVERSED)), InventoryItem.archived_at.is_(None))).all()
     ageing = {"0_30": [0, 0], "31_60": [0, 0], "61_90": [0, 0], "90_plus": [0, 0]}
     for purchase_date, price in stock_rows:
         days = max(0, (month_end - purchase_date).days)
         key = "0_30" if days <= 30 else "31_60" if days <= 60 else "61_90" if days <= 90 else "90_plus"
         ageing[key][0] += 1; ageing[key][1] += price
     breakdown = db.execute(select(OtherExpense.category, func.sum(OtherExpense.amount_paise)).where(OtherExpense.deleted_at.is_(None), OtherExpense.expense_date >= start, OtherExpense.expense_date < next_start).group_by(OtherExpense.category)).all()
-    recurring_breakdown = db.execute(select(RecurringExpense.category, func.sum(RecurringExpenseVersion.amount_paise)).join(RecurringExpenseVersion, RecurringExpense.id == RecurringExpenseVersion.recurring_expense_id).where(RecurringExpenseVersion.effective_start_month <= start, or_(RecurringExpenseVersion.effective_end_month.is_(None), RecurringExpenseVersion.effective_end_month >= start), or_(RecurringExpense.paused_from_month.is_(None), RecurringExpense.paused_from_month > start, RecurringExpense.resumed_from_month <= start)).group_by(RecurringExpense.category)).all()
     breakdown_map = {str(category): int(amount or 0) for category, amount in breakdown}
-    for category, amount in recurring_breakdown: breakdown_map[str(category)] = breakdown_map.get(str(category), 0) + int(amount or 0)
     trend = []
     cursor = start
     for offset in range(11, -1, -1):
@@ -682,8 +726,7 @@ def dashboard(month: str = Query(pattern=r"^\d{4}-\d{2}$"), db: Session = Depend
         m_sales = db.scalar(select(func.coalesce(func.sum(DailySale.amount_paise), 0)).where(DailySale.deleted_at.is_(None), DailySale.sale_date >= m_start, DailySale.sale_date < m_next)) or 0
         m_cogs = db.scalar(select(func.coalesce(func.sum(case((InventoryEvent.event_type == EventType.SOLD, basis.c.purchase_price_paise), (InventoryEvent.event_type.in_((EventType.RETURNED, EventType.SALE_REVERSED)), -basis.c.purchase_price_paise), else_=0)), 0)).select_from(InventoryEvent).join(basis, basis.c.inventory_item_id == InventoryEvent.inventory_item_id).where(InventoryEvent.event_date >= m_start, InventoryEvent.event_date < m_next)) or 0
         m_other = db.scalar(select(func.coalesce(func.sum(OtherExpense.amount_paise), 0)).where(OtherExpense.deleted_at.is_(None), OtherExpense.expense_date >= m_start, OtherExpense.expense_date < m_next)) or 0
-        m_recurring = db.scalar(select(func.coalesce(func.sum(RecurringExpenseVersion.amount_paise), 0)).join(RecurringExpense, RecurringExpense.id == RecurringExpenseVersion.recurring_expense_id).where(RecurringExpenseVersion.effective_start_month <= m_start, or_(RecurringExpenseVersion.effective_end_month.is_(None), RecurringExpenseVersion.effective_end_month >= m_start), or_(RecurringExpense.paused_from_month.is_(None), RecurringExpense.paused_from_month > m_start, RecurringExpense.resumed_from_month <= m_start))) or 0
-        trend.append({"month": m_start.strftime("%Y-%m"), "sales_paise": int(m_sales), "gross_profit_paise": int(m_sales - m_cogs), "net_operating_profit_paise": int(m_sales - m_cogs - m_other - m_recurring)})
+        trend.append({"month": m_start.strftime("%Y-%m"), "sales_paise": int(m_sales), "gross_profit_paise": int(m_sales - m_cogs), "net_operating_profit_paise": int(m_sales - m_cogs - m_other)})
     previous = trend[-2] if len(trend) > 1 else None
     comparisons = {key: {"current_paise": int(value), "previous_paise": int(previous[key]) if previous else None, "change_paise": int(value - previous[key]) if previous else None} for key, value in (("sales_paise", sales), ("gross_profit_paise", gross), ("net_operating_profit_paise", net_operating_profit))}
     reconciliation_difference = closing - (opening_inventory + purchases - cogs)

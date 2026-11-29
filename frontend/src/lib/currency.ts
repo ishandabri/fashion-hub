@@ -5,9 +5,8 @@ function roundMagnitude(value: number): number { return Math.sign(value) * Math.
 
 export function toPaise(value: string): number {
   const clean = value.replace(/,/g, "").trim();
-  if (!/^\d+(\.\d{0,2})?$/.test(clean)) throw new Error("Invalid amount");
-  const [whole, fraction = ""] = clean.split(".");
-  const paise = BigInt(whole) * 100n + BigInt(fraction.padEnd(2, "0"));
+  if (!/^\d+$/.test(clean)) throw new Error("Enter a whole-rupee amount");
+  const paise = BigInt(clean) * 100n;
   if (paise > BigInt(MAX_SAFE_PAISE)) throw new Error("Amount is too large");
   return Number(paise);
 }
