@@ -1,16 +1,16 @@
 services:
   api:
-    image: fashion-hub-api:${APP_VERSION:-0.2.6}-${APP_REVISION:-dev}
+    image: fashion-hub-api:${APP_VERSION:-0.2.7}-${APP_REVISION:-dev}
     build:
       context: ./backend
       args:
-        APP_VERSION: ${APP_VERSION:-0.2.6}
+        APP_VERSION: ${APP_VERSION:-0.2.7}
         APP_REVISION: ${APP_REVISION:-dev}
         APP_BUILT_AT: ${APP_BUILT_AT:-development}
     env_file: .env
     environment:
       APP_ENV: ${APP_ENV:-production}
-      APP_VERSION: ${APP_VERSION:-0.2.6}
+      APP_VERSION: ${APP_VERSION:-0.2.7}
       APP_REVISION: ${APP_REVISION:-dev}
       APP_BUILT_AT: ${APP_BUILT_AT:-development}
     volumes:
@@ -29,11 +29,11 @@ services:
         max-size: "10m"
         max-file: "3"
   frontend:
-    image: fashion-hub-frontend:${APP_VERSION:-0.2.6}-${APP_REVISION:-dev}
+    image: fashion-hub-frontend:${APP_VERSION:-0.2.7}-${APP_REVISION:-dev}
     build:
       context: ./frontend
       args:
-        APP_VERSION: ${APP_VERSION:-0.2.6}
+        APP_VERSION: ${APP_VERSION:-0.2.7}
         APP_REVISION: ${APP_REVISION:-dev}
         APP_BUILT_AT: ${APP_BUILT_AT:-development}
     depends_on:
