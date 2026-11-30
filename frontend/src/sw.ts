@@ -3,7 +3,7 @@ const sw: any = globalThis;
 sw.__precacheManifest = self.__WB_MANIFEST;
 const STATIC_CACHE = "fashion-hub-static-v1";
 sw.addEventListener("install", (event: any) => {
-  const urls = (sw.__precacheManifest ?? []).map((entry: any) => typeof entry === "string" ? entry : entry.url);
+  const urls: string[] = Array.from(new Set<string>((sw.__precacheManifest ?? []).map((entry: any) => typeof entry === "string" ? entry : entry.url)));
   event.waitUntil(sw.caches.open(STATIC_CACHE).then((cache: Cache) => cache.addAll(urls)).then(() => sw.skipWaiting()));
 });
 sw.addEventListener("activate", (event: any) => event.waitUntil((async () => {
