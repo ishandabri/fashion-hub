@@ -30,6 +30,8 @@ Record each expense when it occurs with date, category, description, and amount 
 
 Every physical item has a unique item code containing no whitespace, purchase date, and purchase cost. Item codes are case-insensitive: whitespace is removed before validation, storage, uniqueness checks, search, and import so speech-to-text or pasted spaces cannot create a different code. Do not add notes, quantity, selling price, product metadata, or categories in v1.
 
+During normalization migration, legacy collisions are repaired without merging records: the earliest-created item keeps the normalized base code and later items receive deterministic `-2`, `-3`, and higher suffixes. Item IDs, events, purchase revisions, and prices remain unchanged, and each rename is audited.
+
 Statuses are `IN_STOCK` and `SOLD`, backed by an immutable event history. Events include `PURCHASED`, `SOLD`, `SALE_REVERSED`, `RETURNED`, and `CORRECTION`.
 
 Mark sold validates that the item is in stock, sale date is not before purchase or in the future, and no duplicate sale event exists. Reversal preserves the original sale event. A return validates chronology, restores stock, reverses COGS in the return month, preserves the original sale, and supports repeated sale/return cycles. Daily sales are not changed automatically.

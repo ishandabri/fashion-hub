@@ -8,6 +8,8 @@ Dashboard visual rule: right-align the compact month control in the title row, t
 
 Dashboard amount display uses whole rupees through ₹1,000 and two-decimal Indian compact units above ₹1,000; the ageing strip uses neutral, warning, and negative semantic bars by age.
 
+Inventory-code normalization repairs legacy collisions by suffixing later-created records (`-2`, `-3`, and so on) while preserving the original item record and history.
+
 ## Foundation
 
 Inventory correction history uses the existing edit dialog. Sales and expense edit dialogs use the same History replacement pattern with field-level audit changes. Every expense is entered manually; there are no recurring-expense controls. A compact History action replaces the dialog body with a read-only timeline; purchase corrections show the corrected and previous purchase values, with no notes field. Saving a changed purchase date or cost shows a clear inline historical-report warning. Inventory archival, sales deletion, and expense deletion are confirmed inline in their existing edit modal. Modal dismissal uses only the top-right X; Back to edit is in-modal navigation.

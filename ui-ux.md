@@ -8,6 +8,8 @@ Dashboard hierarchy: keep the month control right-aligned in the Dashboard title
 
 Dashboard currency display is whole rupees through ₹1,000, then two-decimal Indian compact notation (K, L, Cr); the current-month Operating profit card also shows operating margin and provisional status.
 
+Legacy inventory-code collisions are repaired deterministically during migration; the original item remains the same record, while later duplicates receive a numeric suffix that may differ from the physical label.
+
 ## Navigation
 
 - Mobile: fixed bottom navigation with Dashboard, Entries, and Inventory.
