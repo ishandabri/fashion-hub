@@ -6,7 +6,11 @@ sw.addEventListener("install", (event: any) => {
   const urls = (sw.__precacheManifest ?? []).map((entry: any) => typeof entry === "string" ? entry : entry.url);
   event.waitUntil(sw.caches.open(STATIC_CACHE).then((cache: Cache) => cache.addAll(urls)).then(() => sw.skipWaiting()));
 });
-sw.addEventListener("activate", (event: any) => event.waitUntil(sw.clients.claim()));
+sw.addEventListener("activate", (event: any) => event.waitUntil((async () => {
+  await sw.clients.claim();
+  const clients = await sw.clients.matchAll({ type: "window", includeUncontrolled: true });
+  await Promise.all(clients.map((client: any) => client.navigate(client.url)));
+})()));
 sw.addEventListener("fetch", (event: any) => {
   if (event.request.method === "GET" && new URL(event.request.url).origin === sw.location.origin) {
     event.respondWith(sw.caches.match(event.request).then((cached: Response | undefined) => cached ?? fetch(event.request)));

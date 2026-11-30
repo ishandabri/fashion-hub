@@ -19,13 +19,8 @@ export function registerAppUpdate() {
   if (!import.meta.env.PROD || !("serviceWorker" in navigator)) return;
 
   let registration: ServiceWorkerRegistration | undefined;
-  let hadController = Boolean(navigator.serviceWorker.controller);
   let reloading = false;
   navigator.serviceWorker.addEventListener("controllerchange", () => {
-    if (!hadController) {
-      hadController = true;
-      return;
-    }
     if (reloading) return;
     reloading = true;
     window.location.reload();
