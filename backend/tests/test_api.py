@@ -1,9 +1,14 @@
 from datetime import date, timedelta
+import sqlite3
 from uuid import UUID
 
+import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
 from app.main import app
+from app.models import InventoryItem
 
 
 def login(client: TestClient) -> None:
@@ -102,6 +107,62 @@ def test_inventory_archive_hides_item_and_preserves_history():
         assert history.status_code == 200
         assert history.json()["entries"][0]["purchase_price_paise"] == 10000
         assert client.post("/api/v1/inventory", json={"item_code": "ARCHIVE-001", "purchase_date": "2026-11-11", "purchase_price_paise": 11000}).status_code == 409
+
+
+def test_inventory_edit_rejects_archived_code():
+    with TestClient(app) as client:
+        login(client)
+        archived = client.post("/api/v1/inventory", json={"item_code": "ARCHIVED-CODE", "purchase_date": "2026-11-10", "purchase_price_paise": 10000}).json()
+        active = client.post("/api/v1/inventory", json={"item_code": "ACTIVE-CODE", "purchase_date": "2026-11-10", "purchase_price_paise": 10000}).json()
+        assert client.delete(f"/api/v1/inventory/{archived['id']}?expected_version={archived['version']}").status_code == 204
+
+        response = client.patch(
+            f"/api/v1/inventory/{active['id']}",
+            json={
+                "item_code": " archived- code ",
+                "purchase_date": "2026-11-10",
+                "purchase_price_paise": 10000,
+                "expected_version": active["version"],
+            },
+        )
+        assert response.status_code == 409
+        assert response.json()["detail"] == "Item code already exists"
+        assert client.get("/api/v1/inventory").json()["items"][0]["item_code"] == "ACTIVE-CODE"
+
+
+def test_inventory_code_unique_race_returns_conflict(monkeypatch: pytest.MonkeyPatch):
+    with TestClient(app) as client:
+        login(client)
+        original_flush = Session.flush
+
+        def fail_inventory_flush(self: Session, objects=None):
+            if any(isinstance(item, InventoryItem) for item in (*self.new, *self.dirty)):
+                raise IntegrityError(
+                    "INSERT INTO inventory_items",
+                    {},
+                    sqlite3.IntegrityError("UNIQUE constraint failed: inventory_items.item_code_normalized"),
+                )
+            return original_flush(self, objects)
+
+        monkeypatch.setattr(Session, "flush", fail_inventory_flush)
+        create = client.post("/api/v1/inventory", json={"item_code": "RACE-CREATE", "purchase_date": "2026-11-10", "purchase_price_paise": 10000})
+        assert create.status_code == 409
+        assert create.json()["detail"] == "Item code already exists"
+
+        monkeypatch.undo()
+        item = client.post("/api/v1/inventory", json={"item_code": "RACE-EDIT", "purchase_date": "2026-11-10", "purchase_price_paise": 10000}).json()
+        monkeypatch.setattr(Session, "flush", fail_inventory_flush)
+        update = client.patch(
+            f"/api/v1/inventory/{item['id']}",
+            json={
+                "item_code": "RACE-EDIT-NEW",
+                "purchase_date": "2026-11-10",
+                "purchase_price_paise": 10000,
+                "expected_version": item["version"],
+            },
+        )
+        assert update.status_code == 409
+        assert update.json()["detail"] == "Item code already exists"
 
 
 def test_archived_inventory_rejects_stock_actions():
@@ -241,6 +302,26 @@ def test_dashboard_cogs_and_inventory_value():
         dashboard = client.get("/api/v1/reports/dashboard?month=2026-11").json()
         assert dashboard["cogs_paise"] == 70000
         assert dashboard["closing_inventory_paise"] == 0
+
+
+def test_dashboard_ageing_uses_new_90_day_buckets_at_boundaries():
+    with TestClient(app) as client:
+        login(client)
+        month_end = date(2026, 11, 30)
+        for index, days in enumerate((0, 90, 91, 180, 181, 270, 271)):
+            response = client.post(
+                "/api/v1/inventory",
+                json={
+                    "item_code": f"AGE-{index}",
+                    "purchase_date": (month_end - timedelta(days=days)).isoformat(),
+                    "purchase_price_paise": 10000 + index,
+                },
+            )
+            assert response.status_code == 201
+
+        ageing = client.get("/api/v1/reports/dashboard?month=2026-11").json()["ageing_buckets"]
+        assert [item["bucket"] for item in ageing] == ["0_90", "91_180", "181_270", "271_plus"]
+        assert [item["item_count"] for item in ageing] == [2, 2, 2, 1]
 
 
 def test_dashboard_closing_inventory_uses_selected_month_end():

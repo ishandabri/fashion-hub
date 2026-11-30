@@ -29,7 +29,7 @@ This document records project-wide decisions. Update it when a decision changes.
 | Diagnostics | Authenticated, unlinked `/diagnostics` route for frontend/API build identity and service-worker state |
 | Python environment | Use local `venv` for Python development; do not nest it in production containers by default |
 | Documentation | Keep PRD, UX, design, steering, and agent guidance current as the app evolves |
-| Dashboard hierarchy | Right-aligned month control in the title row; minimal summary with Sales and Operating profit cards, one inventory-ageing visual, the 12-month chart, and expandable detailed reports; no unsold-item KPI or ageing attention panel |
+| Dashboard hierarchy | Right-aligned month control in the title row; minimal summary with Sales and Operating profit cards, one inventory-ageing visual using 0–90, 91–180, 181–270, and 271+ day buckets, the 12-month chart, and expandable detailed reports; no unsold-item KPI or ageing attention panel |
 | Dashboard currency display | Dashboard amounts at or below ₹1,000 show whole rupees; amounts above ₹1,000 show two decimals with Indian K/L/Cr units, while chart axes remain compact |
 | Expense entry | Entries has only Sales and Expenses tabs; every expense is entered manually. Recurring-expense rules are not part of the product UI or reporting. |
 | Inventory corrections | Purchase date/cost corrections require confirmation, append immutable purchase revisions, restate affected reports, and are viewed through History in the existing edit dialog |

@@ -4,7 +4,7 @@
 
 Make daily work fast and obvious for a nontechnical shop owner. The interface should feel calm, lightweight, and trustworthy while making financial state and inventory health easy to understand.
 
-Dashboard hierarchy: keep the month control right-aligned in the Dashboard title row; show only Sales and Operating profit KPI cards, followed by inventory ageing and the 12-month P&L chart. Keep the Monthly P&L table, expense breakdown, and reconciliation behind the existing detailed-reports disclosure. Do not show an unsold-items KPI or a separate ageing attention panel.
+Dashboard hierarchy: keep the month control right-aligned in the Dashboard title row; show only Sales and Operating profit KPI cards, followed by inventory ageing (0–90, 91–180, 181–270, and 271+ days) and the 12-month P&L chart. Keep the Monthly P&L table, expense breakdown, and reconciliation behind the existing detailed-reports disclosure. Do not show an unsold-items KPI or a separate ageing attention panel.
 
 Dashboard currency display is whole rupees through ₹1,000, then two-decimal Indian compact notation (K, L, Cr); the current-month Operating profit card also shows operating margin and provisional status.
 

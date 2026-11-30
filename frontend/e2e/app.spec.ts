@@ -50,8 +50,8 @@ test("shows dashboard KPIs and P&L", async ({ page }) => {
   await expect(page.getByText("Unsold items", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Needs attention", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Inventory ageing" })).toBeVisible();
-  await expect(page.getByText("0–30 days", { exact: true })).toBeVisible();
-  await expect(page.getByText("90+ days", { exact: true })).toBeVisible();
+  await expect(page.getByText("0–90 days", { exact: true })).toBeVisible();
+  await expect(page.getByText("271+ days", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "12-month P&L" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Show detailed reports" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Monthly P&L" })).toHaveCount(0);

@@ -51,6 +51,17 @@ settings = get_settings()
 client_event_logger = logging.getLogger("fashion_hub.client_events")
 
 
+def _is_inventory_code_unique_violation(error: IntegrityError) -> bool:
+    message = str(error.orig).lower()
+    return "inventory_items.item_code" in message or "inventory_items.item_code_normalized" in message
+
+
+def _raise_inventory_code_conflict(error: IntegrityError) -> None:
+    if _is_inventory_code_unique_violation(error):
+        raise HTTPException(status_code=409, detail="Item code already exists") from None
+    raise error
+
+
 def previous_month_start(value: date) -> date:
     return date(value.year - 1, 12, 1) if value.month == 1 else date(value.year, value.month - 1, 1)
 
@@ -445,6 +456,11 @@ def create_inventory(payload: InventoryCreate, db: Session = Depends(get_db), us
     item.events.append(InventoryEvent(event_type=EventType.PURCHASED, event_date=payload.purchase_date, reason="Initial purchase"))
     item.purchase_revisions.append(InventoryPurchaseRevision(revision_number=1, purchase_date=payload.purchase_date, purchase_price_paise=payload.purchase_price_paise, reason="Initial purchase", created_by=user.id))
     db.add(item)
+    try:
+        db.flush()
+    except IntegrityError as error:
+        db.rollback()
+        _raise_inventory_code_conflict(error)
     db.commit()
     db.refresh(item)
     return item
@@ -526,7 +542,7 @@ def update_inventory(item_id: UUID, payload: InventoryUpdate, db: Session = Depe
     if payload.purchase_date > business_today():
         raise HTTPException(status_code=422, detail="Purchase date cannot be in the future")
     normalized = payload.item_code.casefold()
-    duplicate = db.scalar(select(InventoryItem).where(InventoryItem.item_code_normalized == normalized, InventoryItem.id != item.id, InventoryItem.archived_at.is_(None)))
+    duplicate = db.scalar(select(InventoryItem).where(InventoryItem.item_code_normalized == normalized, InventoryItem.id != item.id))
     if duplicate:
         raise HTTPException(status_code=409, detail="Item code already exists")
     sale_events = list(db.scalars(select(InventoryEvent).where(InventoryEvent.inventory_item_id == item.id, InventoryEvent.event_type == EventType.SOLD)).all())
@@ -546,6 +562,11 @@ def update_inventory(item_id: UUID, payload: InventoryUpdate, db: Session = Depe
         item.purchase_revisions.append(InventoryPurchaseRevision(revision_number=(latest_revision.revision_number + 1 if latest_revision else 1), purchase_date=payload.purchase_date, purchase_price_paise=payload.purchase_price_paise, reason="Purchase details corrected", created_by=user.id))
         item.events.append(InventoryEvent(event_type=EventType.CORRECTION, event_date=business_today(), reason="Purchase details corrected"))
     db.add(AuditLog(entity_type="inventory_item", entity_id=str(item.id), action="UPDATE", old_values_json=json.dumps(old), new_values_json=json.dumps(payload.model_dump(exclude={"expected_version": True}, mode="json")), user_id=user.id))
+    try:
+        db.flush()
+    except IntegrityError as error:
+        db.rollback()
+        _raise_inventory_code_conflict(error)
     db.commit()
     db.refresh(item)
     return item
@@ -760,10 +781,10 @@ def dashboard(month: str = Query(pattern=r"^\d{4}-\d{2}$"), db: Session = Depend
     opening_events = (select(InventoryEvent.inventory_item_id.label("item_id"), InventoryEvent.event_type.label("event_type"), func.row_number().over(partition_by=InventoryEvent.inventory_item_id, order_by=(effective_event_date.desc(), InventoryEvent.created_at.desc(), InventoryEvent.id.desc())).label("position")).select_from(InventoryEvent).join(basis, basis.c.inventory_item_id == InventoryEvent.inventory_item_id).where(effective_event_date < start, InventoryEvent.event_type != EventType.CORRECTION).cte("opening_inventory_events"))
     opening_inventory = int(db.execute(select(func.coalesce(func.sum(basis.c.purchase_price_paise), 0)).join(InventoryItem, InventoryItem.id == basis.c.inventory_item_id).join(opening_events, opening_events.c.item_id == InventoryItem.id).where(opening_events.c.position == 1, opening_events.c.event_type.in_((EventType.PURCHASED, EventType.RETURNED, EventType.SALE_REVERSED)), InventoryItem.archived_at.is_(None))).scalar_one() or 0)
     stock_rows = db.execute(select(basis.c.purchase_date, basis.c.purchase_price_paise).join(InventoryItem, InventoryItem.id == basis.c.inventory_item_id).join(ranked_events, ranked_events.c.item_id == InventoryItem.id).where(ranked_events.c.position == 1, ranked_events.c.event_type.in_((EventType.PURCHASED, EventType.RETURNED, EventType.SALE_REVERSED)), InventoryItem.archived_at.is_(None))).all()
-    ageing = {"0_30": [0, 0], "31_60": [0, 0], "61_90": [0, 0], "90_plus": [0, 0]}
+    ageing = {"0_90": [0, 0], "91_180": [0, 0], "181_270": [0, 0], "271_plus": [0, 0]}
     for purchase_date, price in stock_rows:
         days = max(0, (month_end - purchase_date).days)
-        key = "0_30" if days <= 30 else "31_60" if days <= 60 else "61_90" if days <= 90 else "90_plus"
+        key = "0_90" if days <= 90 else "91_180" if days <= 180 else "181_270" if days <= 270 else "271_plus"
         ageing[key][0] += 1; ageing[key][1] += price
     breakdown = db.execute(select(OtherExpense.category, func.sum(OtherExpense.amount_paise)).where(OtherExpense.deleted_at.is_(None), OtherExpense.expense_date >= start, OtherExpense.expense_date < next_start).group_by(OtherExpense.category)).all()
     breakdown_map = {str(category): int(amount or 0) for category, amount in breakdown}

@@ -67,7 +67,7 @@ Purchase and valuation reports read the latest immutable purchase revision for e
 
 ## Dashboard requirements
 
-Default to the current calendar month in Asia/Kolkata with month/year selection in the Dashboard header, right-aligned beside the page title. The minimal dashboard summary shows Sales and Net Operating Profit KPI cards, followed by a compact visual of the existing inventory-ageing values. Do not show an unsold-item KPI or a separate ageing attention panel.
+Default to the current calendar month in Asia/Kolkata with month/year selection in the Dashboard header, right-aligned beside the page title. The minimal dashboard summary shows Sales and Net Operating Profit KPI cards, followed by a compact visual of inventory-ageing values in four buckets: 0–90, 91–180, 181–270, and 271+ days. Do not show an unsold-item KPI or a separate ageing attention panel.
 
 Also show a monthly P&L statement, a provisional indicator for the current month, and expandable detailed reports. The 12-month P&L report uses a compact vertical net-operating-profit bar chart; expense breakdown and reconciliation remain below it. Inventory ageing is shown once above the P&L statement. Explicit zero-sales entries remain available when the shop owner knows a day had no sales; unrecorded dates are not treated as zero.
 
