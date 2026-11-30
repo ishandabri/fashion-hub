@@ -36,6 +36,17 @@ async function expectTemporalControlsWebKitSafe(page: import("@playwright/test")
     .toBe(true);
 }
 
+async function expectDateFieldsMatchInputHeight(page: import("@playwright/test").Page) {
+  await expect
+    .poll(() =>
+      page.locator("input, select").evaluateAll((controls) => {
+        const heights = new Set(controls.map((control) => Math.round(control.getBoundingClientRect().height)));
+        return heights.size === 1 && heights.has(44);
+      }),
+    )
+    .toBe(true);
+}
+
 test.beforeEach(async ({ page }) => {
   await page.goto("/", { waitUntil: "networkidle" });
   await page.getByLabel("Username").fill(e2eUsername);
@@ -121,18 +132,21 @@ test("keeps date and month fields inside mobile layouts", async ({ page }) => {
   await expect(page.locator(".dashboard-month-selector input")).toBeVisible();
   await expectMobileFormControlsAtLeast16px(page);
   await expectTemporalControlsWebKitSafe(page);
+  await expectDateFieldsMatchInputHeight(page);
   await expectNoHorizontalOverflow(page);
 
   await page.getByRole("link", { name: "Entries" }).click();
   await expect(page.locator('input[type="date"]')).toBeVisible();
   await expectMobileFormControlsAtLeast16px(page);
   await expectTemporalControlsWebKitSafe(page);
+  await expectDateFieldsMatchInputHeight(page);
   await expectNoHorizontalOverflow(page);
 
   await page.getByRole("tab", { name: "Expenses" }).click();
   await expect(page.locator('input[type="date"]')).toBeVisible();
   await expectMobileFormControlsAtLeast16px(page);
   await expectTemporalControlsWebKitSafe(page);
+  await expectDateFieldsMatchInputHeight(page);
   await expectNoHorizontalOverflow(page);
 
   await page.getByRole("link", { name: "Inventory" }).click();
