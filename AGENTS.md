@@ -29,7 +29,7 @@ Before changing product behavior or UI, read `prd.md`, `steering.md`, `design.md
 5. Include loading, empty, error, offline, and confirmation states.
 6. Do not use mock data or localStorage for production functionality.
 7. Do not add modules, paid services, or infrastructure that the PRD does not require.
-8. Run the smallest relevant type, lint, unit, API, or browser checks for each change. For frontend/browser changes, rebuild the local Compose stack and run the focused Playwright flow before declaring browser validation unavailable; if `pnpm` is unavailable, use the installed `npm` scripts. Run a production build and broader suites only for cross-cutting changes, build/deployment work, release preparation, or when focused checks indicate wider impact.
+8. Run the smallest relevant type, lint, unit, API, or browser checks for each change. For frontend/browser changes, use the repository's pnpm toolchain through Corepack (`corepack pnpm ...` when the `pnpm` shim is unavailable), rebuild the local Compose stack, and run the focused Playwright flow before declaring browser validation unavailable. Run a production build and broader suites only for cross-cutting changes, build/deployment work, release preparation, or when focused checks indicate wider impact.
 9. Update documentation before implementation when an assumption is needed.
 
 ## Release management
