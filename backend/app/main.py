@@ -5,7 +5,7 @@ import csv
 import io
 import json
 import logging
-from datetime import date
+from datetime import date, timedelta
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import UUID
@@ -13,7 +13,7 @@ from uuid import UUID
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, UploadFile, status
 from fastapi.responses import StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import case, func, or_, select
+from sqlalchemy import case, delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -47,6 +47,12 @@ from .schemas import (
     PushSubscriptionCreate,
 )
 from .security import clear_session, create_session, current_session, current_user, hash_password, verify_password, require_csrf
+
+
+def _safe_csv_cell(value: object) -> object:
+    if isinstance(value, str) and value.startswith(("=", "+", "-", "@")):
+        return f"'{value}"
+    return value
 
 settings = get_settings()
 client_event_logger = logging.getLogger("fashion_hub.client_events")
@@ -149,7 +155,9 @@ def auth_config() -> dict[str, str]:
 @app.post("/api/v1/auth/login", response_model=UserResponse)
 def login(payload: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)):
     key = f"{payload.username.casefold()}:{request.client.host if request.client else 'unknown'}"
-    recent = db.scalar(select(func.count(LoginAttempt.id)).where(LoginAttempt.key == key, LoginAttempt.attempted_at >= __import__("datetime").datetime.utcnow() - __import__("datetime").timedelta(minutes=15))) or 0
+    cutoff = datetime.utcnow() - timedelta(minutes=15)
+    db.execute(delete(LoginAttempt).where(LoginAttempt.attempted_at < cutoff))
+    recent = db.scalar(select(func.count(LoginAttempt.id)).where(LoginAttempt.key == key, LoginAttempt.attempted_at >= cutoff)) or 0
     if recent >= 10:
         raise HTTPException(status_code=429, detail="Too many login attempts. Try again later.")
     user = db.scalar(select(User).where(User.username == payload.username))
@@ -655,7 +663,7 @@ def export_inventory_item(item_id: UUID, db: Session = Depends(get_db), _user: U
     item = get_item(item_id, db)
     if item.archived_at is not None:
         raise HTTPException(status_code=404, detail="Inventory item not found")
-    rows = [["item_code", "purchase_date", "purchase_price_paise", "status"], [item.item_code, item.purchase_date.isoformat(), item.purchase_price_paise, item.current_status]]
+    rows = [["item_code", "purchase_date", "purchase_price_paise", "status"], [_safe_csv_cell(item.item_code), item.purchase_date.isoformat(), item.purchase_price_paise, item.current_status]]
     output = io.StringIO(); csv.writer(output).writerows(rows)
     return StreamingResponse(iter([output.getvalue()]), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="inventory-{item.item_code}.csv"'})
 
@@ -666,7 +674,7 @@ def export_inventory(status_filter: str | None = Query(default=None, alias="stat
     if status_filter:
         query = query.where(InventoryItem.current_status == status_filter)
     rows = [["item_code", "purchase_date", "purchase_price_paise", "status"]]
-    rows.extend([item.item_code, item.purchase_date.isoformat(), item.purchase_price_paise, item.current_status] for item in db.scalars(query).all())
+    rows.extend([_safe_csv_cell(item.item_code), item.purchase_date.isoformat(), item.purchase_price_paise, item.current_status] for item in db.scalars(query).all())
     output = io.StringIO(); csv.writer(output).writerows(rows)
     return StreamingResponse(iter([output.getvalue()]), media_type="text/csv", headers={"Content-Disposition": 'attachment; filename="inventory.csv"'})
 

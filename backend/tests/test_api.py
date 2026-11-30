@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 import sqlite3
 from uuid import UUID
 
@@ -7,8 +7,9 @@ from fastapi.testclient import TestClient
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.db import SessionLocal
 from app.main import app
-from app.models import InventoryItem
+from app.models import InventoryItem, LoginAttempt
 
 
 def login(client: TestClient) -> None:
@@ -21,6 +22,26 @@ def test_authentication_and_protected_routes():
         assert client.get("/api/v1/inventory").status_code == 401
         login(client)
         assert client.get("/api/v1/auth/me").json()["username"] == "test-owner"
+
+
+def test_login_attempt_cleanup_removes_expired_rows():
+    with SessionLocal() as db:
+        db.add(LoginAttempt(key="expired:127.0.0.1", attempted_at=datetime.utcnow() - timedelta(minutes=16)))
+        db.commit()
+    with TestClient(app) as client:
+        assert client.post("/api/v1/auth/login", json={"username": "missing-user", "password": "wrong"}).status_code == 401
+    with SessionLocal() as db:
+        assert db.query(LoginAttempt).filter_by(key="expired:127.0.0.1").count() == 0
+
+
+def test_inventory_export_neutralizes_formula_cells():
+    with TestClient(app) as client:
+        login(client)
+        item = client.post("/api/v1/inventory", json={"item_code": "=HYPERLINK(\"https://attacker.example\")", "purchase_date": "2026-11-10", "purchase_price_paise": 10000})
+        assert item.status_code == 201
+        export = client.get("/api/v1/inventory/export")
+        assert export.status_code == 200
+        assert "'=HYPERLINK(" in export.text
 
 
 def test_daily_sales_duplicate_and_negative_validation():
