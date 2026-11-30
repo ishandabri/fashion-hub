@@ -46,7 +46,7 @@ Manual inventory entry is optimized for repeated batch entry using the existing 
 
 Sales and expenses expose field-level audit History from their edit dialogs and provide Active/Archived list filters. Archived entries remain excluded from active reports and open as read-only History views.
 
-Inventory listing supports debounced server-side prefix search by normalized item code and infinite scroll in batches of 25. The backend uses cursor-based continuation internally; the UI has no page controls and appends results as the user approaches the end of the list.
+Inventory listing supports debounced server-side partial search by normalized item code: the query matches anywhere in the code, including a suffix such as the last four digits. The backend uses cursor-based continuation internally; the UI has no page controls and appends results as the user approaches the end of the list.
 
 ## Accounting rules
 

@@ -186,7 +186,7 @@ test("supports rapid inventory entry from the keyboard", async ({ page }) => {
   await price.fill("500");
   await price.press("Enter");
 
-  await page.getByRole("textbox", { name: "Search" }).fill(itemCode.replace(/\s/g, ""));
+  await page.getByRole("textbox", { name: "Search" }).fill(itemCode.replace(/\s/g, "").slice(-4));
   await expect(page.locator(".list-button").filter({ hasText: itemCode.replace(/\s/g, "") })).toBeVisible();
   await expect(code).toHaveValue("");
   await expect(price).toHaveValue("");

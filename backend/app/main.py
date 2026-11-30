@@ -412,7 +412,7 @@ def list_inventory(
         query = query.where(InventoryItem.current_status == status_filter)
     normalized_search = normalize_item_code(search).casefold() if search and search.strip() else ""
     if normalized_search:
-        query = query.where(InventoryItem.item_code_normalized.startswith(normalized_search))
+        query = query.where(InventoryItem.item_code_normalized.contains(normalized_search, autoescape=True))
     if cursor:
         try:
             decoded = json.loads(base64.urlsafe_b64decode(cursor.encode()).decode())

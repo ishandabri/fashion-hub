@@ -12,7 +12,7 @@ This document records project-wide decisions. Update it when a decision changes.
 | Icons | shadcn-compatible icons only; no alternate icon library |
 | Theme | Minimal light theme using a neutral shadcn palette and one restrained accent |
 | Financial precision | Store money as integer paise; use exact calculations throughout |
-| Inventory codes | Codes contain no whitespace and are case-insensitive; remove all whitespace before storage, uniqueness checks, search, and import to accommodate speech input |
+| Inventory codes | Codes contain no whitespace and are case-insensitive; remove all whitespace before storage, uniqueness checks, import, and anywhere-match search to accommodate speech input and suffix lookups |
 | Inventory code migration | Legacy normalized-code collisions keep the earliest-created item as the base code; later records receive deterministic numeric suffixes and an audit entry, never merge or delete history |
 | Rapid inventory entry | Existing fields support code Next → whole-rupee price Done/Enter → save; retain date, clear code/price, and refocus code after success |
 | Business timezone | Asia/Kolkata dates; UTC timestamps |

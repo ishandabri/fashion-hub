@@ -21,7 +21,7 @@ Inventory correction history uses the existing edit dialog. Sales and expense ed
 - Mobile form controls: render interactive inputs, selects, and textareas at a minimum of 16 CSS pixels; labels may use the compact body scale.
 - Financial figures: tabular numerals.
 - Inventory entry uses a rapid keyboard loop: item code Next focuses purchase price, and purchase price Done/Enter submits. Purchase price is a positive whole-rupee numeric field; paise are never entered in the UI.
-- Item codes have no whitespace and are case-insensitive. Remove all whitespace before validation and preserve only the whitespace-free code; case-folded values drive duplicate and search matching.
+- Item codes have no whitespace and are case-insensitive. Remove all whitespace before validation and preserve only the whitespace-free code; case-folded values drive duplicate and anywhere-in-code search matching.
 - Wider-screen report filters use fixed contextual widths rather than stretching across the records panel; mobile filters remain full-width or equal-column controls for touch usability.
 
 ## Semantic tokens

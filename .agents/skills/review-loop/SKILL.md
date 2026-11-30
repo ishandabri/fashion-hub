@@ -16,7 +16,7 @@ work is considered complete.
 - Every review must identify the exact current diff or running build it inspected. Any source, test, configuration, or generated-artifact change invalidates all previous review results; rerun the affected review.
 - Reviewers are read-only. Only the implementer/main agent edits files. Never accept a reviewer edit as evidence that the implementation was verified.
 - Classify every failed check as `introduced`, `pre-existing`, `environmental`, or `test-data/order dependent`. Fix introduced failures; document the others with command and evidence. Never report a skipped or timed-out check as passing.
-- Browser validation must use the rebuilt/current running app and record viewport, route/flow, and observed result. If browser tooling or the app is unavailable, mark browser validation blocked/skipped rather than complete.
+- Browser validation must use the rebuilt/current running app and record viewport, route/flow, and observed result. For a local Compose stack, the focused Playwright flow running on the same host is the required functional browser evidence. Use a host-controlled browser review only when it can access that host and URL. A separate reviewer browser that cannot reach host-local `127.0.0.1` is an environmental limitation, not an application failure: retain and disclose it, but do not start a code-fix loop for it.
 - A cycle is complete only after the fix is applied, the affected checks rerun, and code/browser reviews inspect the new state. Do not loop on preference-only findings.
 - Stop after two fix/review cycles. Continue only for a newly introduced blocker or high-severity regression, and state why the exception is necessary. If the same blocker repeats twice, stop and ask for direction instead of mutating further.
 - Completion requires: no blocker/high findings, valid medium findings resolved or explicitly accepted, relevant checks passing, skipped checks disclosed, and no unreviewed changes after the final review.
@@ -36,7 +36,7 @@ work is considered complete.
 5. Before editing, capture the starting diff/status and confirm the implementation target is the approved scope.
 6. After approval, use the `implementer` agent (or the main agent) to make the smallest complete change and run the focused checks selected for that change.
 7. Ask the read-only `reviewer` agent to inspect the current diff against the approved plan and repository guidance.
-8. Ask the read-only `browser_reviewer` agent to inspect the current rebuilt running flow when browser tooling and the app are available.
+8. Run the focused Playwright flow against the rebuilt local stack. Ask the read-only `browser_reviewer` agent for an independent visual review only when it has host-browser access or another URL it can reach. If it cannot access the local app, record that limitation alongside the passing Playwright evidence; never report the visual review as passed.
 9. Triage findings by severity. Fix concrete blocker, high, and valid medium findings. Do not fix speculative or preference-only findings. If requirements are ambiguous, pause for the user instead of guessing.
 10. After every fix, rerun affected checks and invalidate prior review evidence for changed areas.
 11. Run one final combined code and browser review after fixes. Confirm the working diff contains no unreviewed changes and finish only when the completion criteria above hold.
