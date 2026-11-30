@@ -44,6 +44,8 @@ Legacy inventory-code collisions are repaired deterministically during migration
 
 ## PWA behavior
 
+The top bar places a bell beside connection status. It requests notification permission and toggles push for the current device; supported/denied states are explained inline. Reminder taps open Entries on the relevant tab.
+
 - Installable manifest with Store Manager / Store naming, standalone display, theme and background colors, 192px, 512px, and maskable icons.
 - Cache static application assets where appropriate.
 - Do not cache authenticated financial API responses for offline use.

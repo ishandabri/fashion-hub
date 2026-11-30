@@ -14,6 +14,8 @@ import {
 } from "@tanstack/react-query";
 import {
   AlertCircle,
+  Bell,
+  BellOff,
   ClipboardList,
   LayoutDashboard,
   LogOut,
@@ -68,6 +70,44 @@ function ConnectionStatus({ online }: { online: boolean }) {
       <span>{online ? "Online" : "Offline — writes disabled"}</span>
     </div>
   );
+}
+function BellControl() {
+  const [state, setState] = useState<"off" | "on" | "unsupported" | "denied">("off");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!("Notification" in window) || !("serviceWorker" in navigator) || !("PushManager" in window)) return setState("unsupported");
+    if (Notification.permission === "denied") return setState("denied");
+    void navigator.serviceWorker.ready.then((registration) => registration.pushManager.getSubscription()).then((subscription) => setState(subscription ? "on" : "off"));
+  }, []);
+  const toggle = async () => {
+    if (state === "unsupported" || state === "denied" || busy) return;
+    setBusy(true);
+    try {
+      const registration = await navigator.serviceWorker.ready;
+      const current = await registration.pushManager.getSubscription();
+      if (current) {
+        await api<void>(`/api/v1/push/subscriptions?endpoint=${encodeURIComponent(current.endpoint)}`, { method: "DELETE" });
+        await current.unsubscribe();
+        setState("off");
+        toast.success("Notifications disabled on this device");
+      } else {
+        const permission = Notification.permission === "default" ? await Notification.requestPermission() : Notification.permission;
+        if (permission !== "granted") { setState(permission === "denied" ? "denied" : "off"); return; }
+        const config = await api<{ public_key: string; enabled: boolean }>("/api/v1/push/config");
+        if (!config.enabled || !config.public_key) throw new Error("Notifications are not configured on this server");
+        const encodedKey = config.public_key.replace(/-/g, "+").replace(/_/g, "/");
+        const key = Uint8Array.from(atob(encodedKey + "=".repeat((4 - encodedKey.length % 4) % 4)), (char) => char.charCodeAt(0));
+        const subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+        const json = subscription.toJSON();
+        await api("/api/v1/push/subscriptions", { method: "POST", body: JSON.stringify({ endpoint: subscription.endpoint, p256dh: json.keys?.p256dh, auth: json.keys?.auth }) });
+        setState("on");
+        toast.success("Notifications enabled on this device");
+      }
+    } catch (error) { toast.error((error as Error).message || "Could not update notifications"); }
+    finally { setBusy(false); }
+  };
+  const label = state === "on" ? "Disable notifications" : state === "denied" ? "Notifications blocked by browser" : state === "unsupported" ? "Notifications unavailable" : "Enable notifications";
+  return <button className="ghost icon-button" aria-label={label} title={label} onClick={toggle} disabled={busy || state === "unsupported" || state === "denied"}>{state === "on" ? <Bell size={16} /> : <BellOff size={16} />}</button>;
 }
 function Login() {
   const navigate = useNavigate();
@@ -177,6 +217,7 @@ function Layout({ children }: { children: React.ReactNode }) {
         </div>
         <div className="topbar-actions">
           <ConnectionStatus online={online} />
+          <BellControl />
           <button className="ghost signout-button" aria-label="Sign out" title="Sign out" onClick={() => setConfirm(true)}>
             <LogOut size={16} />
             <span className="signout-label">Sign out</span>

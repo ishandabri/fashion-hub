@@ -1,0 +1,11 @@
+[Unit]
+Description=Run Fashion Hub reminders every 15 minutes
+
+[Timer]
+OnCalendar=*-*-* *:00,15,30,45:00 Asia/Kolkata
+Persistent=true
+AccuracySec=1min
+Unit=fashion-hub-reminders.service
+
+[Install]
+WantedBy=timers.target

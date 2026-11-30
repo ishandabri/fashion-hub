@@ -12,6 +12,9 @@ class Settings(BaseSettings):
     app_version: str = "0.2.1"
     app_revision: str = "dev"
     app_built_at: str = "development"
+    vapid_public_key: str = ""
+    vapid_private_key: str = ""
+    vapid_subject: str = "mailto:owner@localhost"
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 

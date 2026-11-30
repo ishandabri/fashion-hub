@@ -163,6 +163,24 @@ class OtherExpense(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
 
+class PushSubscription(Base):
+    __tablename__ = "push_subscriptions"
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    endpoint: Mapped[str] = mapped_column(String(2048), unique=True, index=True)
+    p256dh: Mapped[str] = mapped_column(String(255))
+    auth: Mapped[str] = mapped_column(String(255))
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+class ReminderDelivery(Base):
+    __tablename__ = "reminder_deliveries"
+    __table_args__ = (Index("uq_reminder_delivery", "subscription_id", "reminder_key", unique=True),)
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    subscription_id: Mapped[UUID] = mapped_column(ForeignKey("push_subscriptions.id"), index=True)
+    reminder_key: Mapped[str] = mapped_column(String(80))
+    sent_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
 
 class AuditLog(Base):
     __tablename__ = "audit_logs"

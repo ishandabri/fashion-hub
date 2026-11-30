@@ -95,6 +95,10 @@ Prefix REST endpoints with `/api/v1`. Include secure auth endpoints, CRUD for sa
 
 ## Security
 
+### Reminders
+
+The authenticated PWA may opt each device into web push from the top-bar bell. Enabled devices receive a reminder after 21:00 on non-Sundays when no daily-sales record exists (including an explicit zero), and a monthly-expense reminder at 20:00 on the last Monday. The Raspberry Pi dispatcher catches up after downtime and records delivery idempotently.
+
 Use Argon2id or equivalent password hashing, secure HTTP-only SameSite cookies, CSRF protection, login rate limiting, HTTPS in production, strict CORS, security headers, session expiry, logout, safe upload validation and size limits, parameterized queries, environment secrets, no frontend secrets, no debug endpoints, and safe errors without stack traces. Never expose SQLite directly.
 
 ## PWA and offline behavior

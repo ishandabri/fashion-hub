@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from .config import get_settings
 from .business_time import business_month, business_today, month_start
 from .db import SessionLocal, get_db
-from .models import AuditLog, DailySale, EventType, ImportBatch, InventoryEvent, InventoryItem, InventoryPurchaseRevision, InventoryStatus, LoginAttempt, OtherExpense, RecurringExpense, RecurringExpenseVersion, SessionRecord, User
+from .models import AuditLog, DailySale, EventType, ImportBatch, InventoryEvent, InventoryItem, InventoryPurchaseRevision, InventoryStatus, LoginAttempt, OtherExpense, RecurringExpense, RecurringExpenseVersion, SessionRecord, User, PushSubscription
 from .schemas import (
     DashboardResponse,
     ClientEvent,
@@ -44,6 +44,7 @@ from .schemas import (
     RecurringExpenseResponse,
     SellRequest,
     UserResponse,
+    PushSubscriptionCreate,
 )
 from .security import clear_session, create_session, current_session, current_user, hash_password, verify_password, require_csrf
 
@@ -178,6 +179,27 @@ def csrf_token(request: Request, _session=Depends(current_session)):
 @app.get("/api/v1/auth/me", response_model=UserResponse)
 def me(user: User = Depends(current_user)):
     return user
+
+@app.get("/api/v1/push/config")
+def push_config(_user: User = Depends(current_user)) -> dict[str, object]:
+    return {"public_key": settings.vapid_public_key, "enabled": bool(settings.vapid_public_key and settings.vapid_private_key)}
+
+@app.post("/api/v1/push/subscriptions", status_code=204)
+def add_push_subscription(payload: PushSubscriptionCreate, db: Session = Depends(get_db), user: User = Depends(current_user)) -> Response:
+    subscription = db.scalar(select(PushSubscription).where(PushSubscription.endpoint == payload.endpoint))
+    if subscription:
+        subscription.p256dh, subscription.auth, subscription.user_id = payload.p256dh, payload.auth, user.id
+    else:
+        db.add(PushSubscription(endpoint=payload.endpoint, p256dh=payload.p256dh, auth=payload.auth, user_id=user.id))
+    db.commit()
+    return Response(status_code=204)
+
+@app.delete("/api/v1/push/subscriptions", status_code=204)
+def remove_push_subscription(endpoint: str = Query(min_length=1, max_length=2048), db: Session = Depends(get_db), user: User = Depends(current_user)) -> Response:
+    subscription = db.scalar(select(PushSubscription).where(PushSubscription.endpoint == endpoint, PushSubscription.user_id == user.id))
+    if subscription:
+        db.delete(subscription); db.commit()
+    return Response(status_code=204)
 
 
 @app.get("/api/v1/sales", response_model=list[DailySaleResponse])

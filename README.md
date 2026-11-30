@@ -88,6 +88,13 @@ For repeat use, put non-secret deployment settings in `.env.deploy` (ignored by 
 
 The PWA checks for a new service worker once when the app is opened or the page is loaded, and once when a suspended installed PWA returns to the foreground. A ready release activates and reloads automatically; an app that remains open is updated on its next launch. Build version, Git revision, and UTC build time are available at the authenticated, unlinked `/diagnostics` route.
 
+### Push reminders
+
+Set `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT` in the production `.env`. Install
+`deployment/systemd/fashion-hub-reminders.service` and `.timer` on the Pi and enable the timer. The top-bar bell
+registers each opted-in device; the dispatcher sends missing-sales reminders after 21:00 on non-Sundays and the
+month-end expense reminder after 20:00 on the last Monday, with idempotent catch-up after downtime.
+
 Codex manages release tags when a deployment is requested. It selects patch/minor SemVer according to the change type, asks before major releases, updates the synchronized release metadata, creates and pushes the annotated tag, then deploys that exact tag. Normal code changes are not tagged automatically.
 
 ## Nightly backups

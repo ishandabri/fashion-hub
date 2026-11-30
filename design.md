@@ -12,6 +12,8 @@ Inventory-code normalization repairs legacy collisions by suffixing later-create
 
 ## Foundation
 
+Push reminders use the restrained top-bar bell beside Wi-Fi status; no separate settings page is added for this opt-in control.
+
 Inventory correction history uses the existing edit dialog. Sales and expense edit dialogs use the same History replacement pattern with field-level audit changes. Every expense is entered manually; there are no recurring-expense controls. A compact History action replaces the dialog body with a read-only timeline; purchase corrections show the corrected and previous purchase values, with no notes field. Saving a changed purchase date or cost shows a clear inline historical-report warning. Inventory archival, sales deletion, and expense deletion are confirmed inline in their existing edit modal. Modal dismissal uses only the top-right X; Back to edit is in-modal navigation.
 
 - Component system: shadcn/ui only.

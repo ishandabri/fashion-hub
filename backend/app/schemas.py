@@ -1,7 +1,10 @@
 from datetime import date, datetime
+import ipaddress
 import re
+import socket
 from typing import Literal
 from uuid import UUID
+from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -27,6 +30,31 @@ class ClientEvent(BaseModel):
     frontend_version: str = Field(min_length=1, max_length=40)
     frontend_revision: str = Field(min_length=1, max_length=80)
     message: str = Field(min_length=1, max_length=240)
+
+class PushSubscriptionCreate(BaseModel):
+    endpoint: str = Field(min_length=1, max_length=2048)
+    p256dh: str = Field(min_length=1, max_length=255)
+    auth: str = Field(min_length=1, max_length=255)
+
+    @field_validator("endpoint")
+    @classmethod
+    def validate_endpoint(cls, value: str) -> str:
+        parsed = urlparse(value)
+        if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+            raise ValueError("Push endpoint must be an HTTPS URL")
+        host = parsed.hostname.casefold().rstrip(".")
+        if host in {"localhost", "localhost.localdomain"} or host.endswith(".local"):
+            raise ValueError("Push endpoint host is not allowed")
+        allowed_hosts = ("fcm.googleapis.com", "push.services.mozilla.com", "notify.windows.com", "push.apple.com", "web.push.apple.com")
+        if not any(host == allowed or host.endswith(f".{allowed}") for allowed in allowed_hosts):
+            raise ValueError("Push endpoint host is not allowed")
+        try:
+            addresses = {item[4][0] for item in socket.getaddrinfo(host, parsed.port or 443, type=socket.SOCK_STREAM)}
+            if any(not ipaddress.ip_address(address).is_global for address in addresses):
+                raise ValueError("Push endpoint host is not allowed")
+        except (OSError, ValueError) as error:
+            raise ValueError("Push endpoint host is not allowed") from error
+        return value
 
 
 class LoginRequest(BaseModel):

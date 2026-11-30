@@ -1,0 +1,10 @@
+[Unit]
+Description=Fashion Hub push reminders
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/ishan/projects/fashion-hub
+Environment=TZ=Asia/Kolkata
+ExecStart=/usr/bin/docker compose --env-file .env exec -T api python -m app.reminders

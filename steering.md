@@ -38,6 +38,7 @@ This document records project-wide decisions. Update it when a decision changes.
 | Modal dismissal | The top-right X is the only modal dismissal control; do not add redundant Cancel buttons. Back to edit is allowed only as in-modal navigation. |
 | Inventory restore | Archived inventory is read-only; inline restore preserves history and reactivates exports and reports |
 | Inventory archival safety | Archived is a Status filter; only in-stock inventory can be archived, while sold entries remain active for financial history |
+| Reminders | Opt-in web push via the top-bar bell; all enabled devices receive a 21:00 non-Sunday missing-sales reminder and an always-sent 20:00 last-Monday monthly-expense reminder. Pi catch-up is idempotent after downtime. |
 
 ## Explicit non-goals
 

@@ -1,4 +1,5 @@
 .venv/
+.env
 __pycache__/
 *.py[cod]
 .pytest_cache/
@@ -14,6 +15,7 @@ backend/data/
 data/*.db
 *.db-shm
 *.db-wal
+data/*.lock
 backend/*.egg-info/
 coverage/
 playwright-report/
