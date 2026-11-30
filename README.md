@@ -26,6 +26,10 @@ pnpm dev
 
 The frontend runs on port 5173 and proxies `/api` to the backend on port 8000.
 
+`.env` is intentionally ignored by Git. Keep deployment secrets, including VAPID keys, only in the local or
+Raspberry Pi deployment directory. The remote preflight requires that untracked file to already exist and copies it
+into its temporary release archive only for Compose validation.
+
 ## Testing
 
 Run backend API and accounting tests:
