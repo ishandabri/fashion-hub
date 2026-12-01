@@ -9,7 +9,7 @@ class Settings(BaseSettings):
     bootstrap_username: str = "owner"
     bootstrap_password: str = "change-this-password"
     frontend_origin: str = "http://localhost:4173"
-    app_version: str = "0.2.12"
+    app_version: str = "0.2.13"
     app_revision: str = "dev"
     app_built_at: str = "development"
     vapid_public_key: str = ""
