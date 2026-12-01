@@ -292,6 +292,15 @@ export function InventoryPage({ online }: { online: boolean }) {
       >
         <h2>Add inventory item</h2>
         <label>
+          Purchase date
+          <input
+            type="date"
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
+            required
+          />
+        </label>
+        <label>
           Item code
           <input
             ref={codeRef}
@@ -323,15 +332,6 @@ export function InventoryPage({ online }: { online: boolean }) {
               }
             }}
             placeholder="₹ amount"
-            required
-          />
-        </label>
-        <label>
-          Purchase date
-          <input
-            type="date"
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
             required
           />
         </label>
@@ -582,8 +582,8 @@ export function InventoryPage({ online }: { online: boolean }) {
                 update.mutate();
               }}
             >
-              <label>Item code<input value={code} onChange={(e) => setCode(e.target.value.replace(/\s/g, ""))} required /></label>
               <label>Purchase date<input type="date" value={date} onChange={(e) => setDate(e.target.value)} required /></label>
+              <label>Item code<input value={code} onChange={(e) => setCode(e.target.value.replace(/\s/g, ""))} required /></label>
               <label>Purchase price<input type="text" inputMode="numeric" pattern="[0-9]*" value={price} onChange={(e) => setPrice(e.target.value.replace(/[^0-9]/g, ""))} required /></label>
               {correctionConfirm && <p className="warning-panel" role="status"><AlertCircle size={16} /><span><strong>Historical correction</strong><br />This may affect an earlier report. The original purchase record will be preserved.</span></p>}
               {archiveConfirm && <p className="warning-panel" role="alert"><strong>Archive this entry?</strong><br />It will leave active inventory and reports, while its history remains preserved.</p>}
