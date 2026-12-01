@@ -2,6 +2,8 @@
 
 ## Direction
 
+Dashboard chart direction: calm, exact, and practical, grounded in paper-ledger bookkeeping with restrained ink and red for losses. The 12-month P&L chart is the primary visual moment; its rupee figures use tabular numerals at 12px with at least 8px clearance from bars and 14px clearance below negative bars. Keep the existing 176px chart height and 16px card padding so the figures remain readable on phones without expanding the dashboard.
+
 Minimal, light, neutral, content-first, and editorial. Use whitespace, subtle grey borders, clean cards, minimal shadows, neutral text, and one restrained primary accent. Do not use gradients, glassmorphism, or decorative clutter.
 
 Dashboard visual rule: right-align the compact month control in the title row, then use two summary KPI cards, a compact four-cell inventory-ageing value strip (0–90, 91–180, 181–270, 271+ days), and a fixed-height vertical bar chart for the 12-month net-operating-profit trend. Reuse semantic financial tokens for chart states and keep all visualizations compact on mobile.

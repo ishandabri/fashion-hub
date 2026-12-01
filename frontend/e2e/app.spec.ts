@@ -68,7 +68,9 @@ test("shows dashboard KPIs and P&L", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Monthly P&L" })).toHaveCount(0);
 });
 
-test("shows the compact 12-month P&L chart in detailed reports", async ({ page }) => {
+test.describe("dashboard chart touch behavior", () => {
+test.use({ serviceWorkers: "block" });
+test("shows the compact 12-month P&L chart in detailed reports", async ({ page }, testInfo) => {
   await page.getByRole("button", { name: "Show detailed reports" }).click();
   await expect(page.getByRole("heading", { name: "12-month P&L" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Monthly P&L" })).toBeVisible();
@@ -78,9 +80,18 @@ test("shows the compact 12-month P&L chart in detailed reports", async ({ page }
     await expect(chart).toBeVisible();
     await expect(chart.locator("svg")).toBeVisible();
     await expect(page.getByRole("tooltip")).toHaveCount(0);
+    if (testInfo.project.name !== "chromium") {
+      await chart.locator(".recharts-bar-rectangle path, .recharts-bar-rectangle rect").first().click();
+      await expect(page.locator(".chart-selection")).toBeVisible();
+    } else {
+      await chart.focus();
+      await chart.press("ArrowRight");
+      await expect(page.locator(".chart-selection")).toBeVisible();
+    }
   }
   else await expect(page.getByText("No profit history yet", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Inventory ageing" })).toHaveCount(1);
+});
 });
 
 test("navigates between primary pages", async ({ page }) => {
