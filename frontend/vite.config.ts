@@ -3,7 +3,7 @@ import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
 
 const buildInfo = {
-  version: process.env.APP_VERSION ?? "0.2.9",
+  version: process.env.APP_VERSION ?? "0.2.10",
   revision: process.env.APP_REVISION ?? "dev",
   built_at: process.env.APP_BUILT_AT ?? "development",
 };
