@@ -1,5 +1,5 @@
 import * as React from "react";
-import { FormEvent, Suspense, lazy, useEffect, useState } from "react";
+import { FormEvent, Suspense, lazy, useEffect, useRef, useState } from "react";
 import {
   Link,
   Navigate,
@@ -194,6 +194,31 @@ function Layout({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
   const online = useConnection();
   const [confirm, setConfirm] = useState(false);
+  const bottomNavRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    let frame = 0;
+    const refreshBottomNav = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const nav = bottomNavRef.current;
+        if (!nav) return;
+        const bottom = nav.style.bottom;
+        nav.style.bottom = "0px";
+        void nav.offsetHeight;
+        nav.style.bottom = bottom;
+      });
+    };
+    const onFocusOut = () => window.setTimeout(refreshBottomNav, 250);
+    viewport.addEventListener("resize", refreshBottomNav);
+    document.addEventListener("focusout", onFocusOut);
+    return () => {
+      cancelAnimationFrame(frame);
+      viewport.removeEventListener("resize", refreshBottomNav);
+      document.removeEventListener("focusout", onFocusOut);
+    };
+  }, []);
   const logout = async () => {
     try {
       await api<void>("/api/v1/auth/logout", { method: "POST" });
@@ -232,7 +257,7 @@ function Layout({ children }: { children: React.ReactNode }) {
         </div>
       )}
       <main className="page">{children}</main>
-      <nav className="bottom-nav" aria-label="Primary navigation">
+      <nav ref={bottomNavRef} className="bottom-nav" aria-label="Primary navigation">
         {links.map(([label, href, Icon]) => (
           <Link
             className={location.pathname.startsWith(href) ? "active" : ""}

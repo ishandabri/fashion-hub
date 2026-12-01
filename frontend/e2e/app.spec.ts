@@ -192,6 +192,23 @@ test("keeps login controls at 16px on mobile", async ({ page }) => {
   await expect(page.getByLabel("Password")).toHaveCSS("font-size", "16px");
 });
 
+test("keeps bottom navigation at the viewport edge after keyboard dismissal", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/inventory", { waitUntil: "networkidle" });
+  await page.getByRole("textbox", { name: "Item code" }).focus();
+  await page.evaluate(() => {
+    window.visualViewport?.dispatchEvent(new Event("resize"));
+  });
+  await expect
+    .poll(() =>
+      page.locator(".bottom-nav").evaluate((nav) => {
+        const bottom = nav.getBoundingClientRect().bottom;
+        return Math.abs(window.innerHeight - bottom) < 1;
+      }),
+    )
+    .toBe(true);
+});
+
 test("validates the inventory entry flow", async ({ page }) => {
   await page.getByRole("link", { name: "Inventory" }).click();
   const itemCode = `PW-${Date.now()}`;
