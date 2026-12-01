@@ -109,7 +109,7 @@ The systemd service expects the application at `/home/ishan/projects/fashion-hub
 
 ## Current implementation status
 
-The repository includes the initial runnable foundation, authentication bootstrap, daily sales, manual expenses, inventory add/sell/return flows, dashboard basics, PWA metadata, Docker configuration, and systemd backup/restore-verification units. Historical reporting, import/export, and expanded test coverage remain next implementation phases.
+The repository includes the initial runnable foundation, authentication bootstrap, daily sales, manual expenses, inventory add/sell/reverse-sale flows, dashboard basics, PWA metadata, Docker configuration, and systemd backup/restore-verification units. Historical reporting, import/export, and expanded test coverage remain next implementation phases.
 ## Verification flow
 
 For frontend changes, use the repository's pnpm toolchain through Corepack (`corepack pnpm ...` when the `pnpm` shim is unavailable). Run `corepack pnpm --dir frontend build` and `corepack pnpm --dir frontend test`. For browser validation, rebuild and start the local stack with `docker compose up -d --build`, wait for `docker compose ps` to show both services healthy/running, then run the focused Playwright project with `corepack pnpm --dir frontend exec playwright test --project=chromium --grep "<flow>"` (and the mobile project when the change is responsive).

@@ -114,7 +114,7 @@ class InventoryPage(BaseModel):
 
 
 class InventoryHistoryEntry(BaseModel):
-    event_type: str
+    event_type: Literal["PURCHASED", "SOLD", "SALE_REVERSED", "CORRECTION"]
     event_date: date
     recorded_at: datetime
     purchase_date: date | None = None
@@ -133,16 +133,18 @@ class SellRequest(BaseModel):
     expected_version: int | None = Field(default=None, ge=1)
 
 
-class ReturnRequest(BaseModel):
-    return_date: date
-    reason: str | None = None
-    expected_version: int | None = Field(default=None, ge=1)
-
-
 class ReverseSaleRequest(BaseModel):
     reversal_date: date
     reason: str = Field(min_length=1, max_length=500)
     expected_version: int | None = Field(default=None, ge=1)
+
+    @field_validator("reason")
+    @classmethod
+    def validate_reason(cls, value: str) -> str:
+        reason = value.strip()
+        if not reason:
+            raise ValueError("Reason is required")
+        return reason
 
 
 class DashboardResponse(BaseModel):

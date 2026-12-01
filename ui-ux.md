@@ -30,7 +30,7 @@ The shop login persists for one year per device unless the owner logs out or the
 - Edit inventory: keep the existing modal and add a History action. History replaces the modal body and returns to the draft. Changing purchase date or cost requires a compact inline confirmation warning because it can restate an earlier report; the original record remains visible in History. Archive is confirmed inline and preserves the item history.
 - Edit sales and expenses: use one focused edit modal. Delete confirmations stay inside that modal instead of opening a second dialog.
 - Entry History: Sales and expenses show field-level audit changes in a read-only History view. Archived entries are available through an Archived filter and open directly in read-only History.
-- Return or reverse: preserve original events, require confirmation, update historical reports, and explain that daily sales must be corrected separately.
+- Reverse sale: use one confirmed action for sold items, require a reason, restore the item to stock, update COGS for the reversal date, and explain that Daily Sales revenue must be corrected separately when applicable.
 - Expenses: use tabs for Sales and Expenses. Each expense is entered manually; recurring-expense setup and controls do not exist.
 - Entries responsive layout: reuse the Inventory workspace pattern. Below 521px, stack the entry form and records; between 521px and 899px, compact the form into a responsive grid (including landscape); from 900px upward, use a two-column workspace with a readable sticky entry form and flexible records/results column. Sales report month is independent from the date currently being entered.
 

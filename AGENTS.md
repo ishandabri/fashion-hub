@@ -15,7 +15,7 @@ Before changing product behavior or UI, read `prd.md`, `steering.md`, `design.md
 - Use shadcn-compatible icons only. Do not introduce alternate icon libraries.
 - All money is INR and must be calculated exactly using integer paise or equivalent decimal-safe representations.
 - Backend calculations are authoritative; do not duplicate accounting logic in frontend components.
-- Preserve dated records and event history. Never destroy original sale, return, correction, or audit history.
+- Preserve dated records and event history. Never destroy original sale, correction, or audit history.
 - Use Asia/Kolkata for business dates and UTC timestamps for system timestamps.
 - Use a local Python `venv` for Python development. The deployment container is the production isolation boundary; do not nest a `venv` in production images by default.
 - Use Docker Compose for Raspberry Pi 4 ARM64 deployment with persistent SQLite storage and backups.

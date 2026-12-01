@@ -14,7 +14,7 @@ The primary user is a nontechnical shop owner using one secure shared shop login
 
 1. **Dashboard** — current-month P&L, trends, comparisons, and inventory ageing.
 2. **Entries** — Sales and Expenses tabs.
-3. **Inventory** — item-level stock, sale/return events, ageing, and import.
+3. **Inventory** — item-level stock, sale-reversal events, ageing, and import.
 
 Secondary settings, import/export, profile, and administration may use dialogs, drawers, or secondary routes.
 
@@ -32,9 +32,9 @@ Every physical item has a unique item code containing no whitespace, purchase da
 
 During normalization migration, legacy collisions are repaired without merging records: the earliest-created item keeps the normalized base code and later items receive deterministic `-2`, `-3`, and higher suffixes. Item IDs, events, purchase revisions, and prices remain unchanged, and each rename is audited.
 
-Statuses are `IN_STOCK` and `SOLD`, backed by an immutable event history. Events include `PURCHASED`, `SOLD`, `SALE_REVERSED`, `RETURNED`, and `CORRECTION`.
+Statuses are `IN_STOCK` and `SOLD`, backed by an immutable event history. Inventory actions use `PURCHASED`, `SOLD`, `SALE_REVERSED`, and `CORRECTION`.
 
-Mark sold validates that the item is in stock, sale date is not before purchase or in the future, and no duplicate sale event exists. Reversal preserves the original sale event. A return validates chronology, restores stock, reverses COGS in the return month, preserves the original sale, and supports repeated sale/return cycles. Daily sales are not changed automatically.
+Mark sold validates that the item is in stock, sale date is not before purchase or in the future, and no duplicate sale event exists. The single Reverse sale action requires a reason, validates chronology, restores stock, reverses COGS in the reversal month, and preserves the original sale event. Daily sales are never changed automatically; any revenue correction is entered separately in Daily Sales.
 
 Support CSV import with validation, duplicate detection, preview, row errors, transactional commit, optional status and sold date, and an explicit warning when historical records are incomplete.
 
@@ -54,7 +54,7 @@ All money is INR. Store monetary values as integer paise. Use backend-derived re
 
 - Monthly sales = daily sales totals in the month.
 - Monthly purchases = purchase costs for items purchased in the month.
-- Monthly COGS = item costs sold in the month minus item costs returned in the month.
+- Monthly COGS = item costs sold in the month minus item costs reversed in the month.
 - Gross profit = sales − COGS.
 - Operating expenses = manually entered expenses.
 - Net operating profit = gross profit − operating expenses.
@@ -63,7 +63,7 @@ All money is INR. Store monetary values as integer paise. Use backend-derived re
 - Closing inventory = purchase cost of items owned and unsold at month end, based on historical state.
 - Reconciliation: opening inventory + purchases − COGS = closing inventory, with warnings for exceptions.
 
-Purchase and valuation reports read the latest immutable purchase revision for each item. Corrected purchase dates are used as the effective purchase date for historical stock valuation. Returned inventory affects the return period. A February sale and March return produce positive February COGS and negative March COGS; March closing inventory increases. Revenue refunds remain a separate daily-sales correction.
+Purchase and valuation reports read the latest immutable purchase revision for each item. Corrected purchase dates are used as the effective purchase date for historical stock valuation. Reversed inventory affects the reversal period. A February sale and March reversal produce positive February COGS and negative March COGS; March closing inventory increases. Revenue refunds remain a separate daily-sales correction because inventory has no selling price or item-level revenue link.
 
 ## Dashboard requirements
 
@@ -113,7 +113,7 @@ SQLite is the system of record. Implement safe daily online backups, retain 30 d
 
 ## Testing and acceptance
 
-Use pytest/FastAPI TestClient/database integration tests, Vitest/React Testing Library, and Playwright. Cover purchases, sales, returns, reversals, backdating, expense versions, historical valuation/ageing, zero sales, negative profit, duplicate codes/events, chronology, reconciliation, currency boundaries, concurrency, imports, corrections, mobile navigation, validation, loading/empty/error states, responsive layouts, and keyboard accessibility.
+Use pytest/FastAPI TestClient/database integration tests, Vitest/React Testing Library, and Playwright. Cover purchases, sales, reversals, backdating, expense versions, historical valuation/ageing, zero sales, negative profit, duplicate codes/events, chronology, reconciliation, currency boundaries, concurrency, imports, corrections, mobile navigation, validation, loading/empty/error states, responsive layouts, and keyboard accessibility.
 
 The product is complete only when daily sales take seconds, inventory and events are accurate, historical reports remain correct, INR formatting is exact, the PWA installs on supported mobile devices, the app runs in Docker on Raspberry Pi ARM64, financial data is protected, backups work, and setup/deployment/restore documentation is complete.
 

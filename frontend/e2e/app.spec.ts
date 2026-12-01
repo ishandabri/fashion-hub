@@ -201,6 +201,25 @@ test("validates the inventory entry flow", async ({ page }) => {
   await expect(page.locator(".list-button").filter({ hasText: itemCode })).toBeVisible();
 });
 
+test("uses one reverse sale action for sold inventory", async ({ page }) => {
+  await page.getByRole("link", { name: "Inventory" }).click();
+  const itemCode = `REVERSE-${Date.now()}`;
+  await page.getByRole("textbox", { name: "Item code" }).fill(itemCode);
+  await page.getByRole("textbox", { name: "Purchase price" }).fill("500");
+  await page.getByRole("button", { name: "Add item" }).click();
+  const row = page.locator(".list-button").filter({ hasText: itemCode });
+  await expect(row).toBeVisible();
+  await row.getByRole("button", { name: "Mark sold" }).click();
+  await page.getByLabel("Status").selectOption("SOLD");
+  await expect(row).toBeVisible();
+  await row.click();
+  await expect(page.getByRole("button", { name: "Reverse sale" })).toHaveCount(1);
+  await page.getByRole("button", { name: "Reverse sale" }).click();
+  await page.getByRole("textbox", { name: /Reason/ }).fill("Customer requested reversal");
+  await page.getByRole("button", { name: "Confirm reversal" }).click();
+  await expect(page.getByText("Sale reversed; correct daily sales separately if needed")).toBeVisible();
+});
+
 test("supports rapid inventory entry from the keyboard", async ({ page }) => {
   await page.getByRole("link", { name: "Inventory" }).click();
   const itemCode = `RAPID ${Date.now()}`;
@@ -236,6 +255,7 @@ test("opens inventory purchase history without a blank modal", async ({ page }) 
   await page.locator(".list-button").filter({ hasText: itemCode }).click();
   await page.getByRole("button", { name: "History", exact: true }).click();
 
+  await expect(page.getByRole("heading", { name: "Purchase history" })).toBeVisible();
   await expect(page.getByText(/Original purchase/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Cancel" })).toHaveCount(0);
   expect(errors).toEqual([]);

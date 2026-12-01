@@ -33,6 +33,7 @@ This document records project-wide decisions. Update it when a decision changes.
 | Dashboard currency display | Dashboard amounts at or below ₹1,000 show whole rupees; amounts above ₹1,000 show two decimals with Indian K/L/Cr units, while chart axes remain compact |
 | Expense entry | Entries has only Sales and Expenses tabs; every expense is entered manually. Recurring expenses are removed from the product and API. |
 | Inventory corrections | Purchase date/cost corrections require confirmation, append immutable purchase revisions, restate affected reports, and are viewed through History in the existing edit dialog |
+| Inventory sale reversal | Inventory has one Reverse sale action with a required reason; it restores stock and reverses COGS in the reversal month. Daily sales revenue remains a separate manual correction. |
 | Edit modal workflow | Inventory, sales, and expenses use one focused edit modal. Historical, archive, and delete confirmations stay inline; no stacked confirmation modal is opened |
 | Entry history | Sales and expense edit modals expose field-level audit History and Archived filters. Archived entries are read-only History views |
 | Modal dismissal | The top-right X is the only modal dismissal control; do not add redundant Cancel buttons. Back to edit is allowed only as in-modal navigation. |

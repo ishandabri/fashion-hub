@@ -50,6 +50,13 @@ function formatRecordedAt(value?: string | null) {
     : parsed.toLocaleString();
 }
 
+function formatHistoryDate(value: string) {
+  const parsed = new Date(`${value}T00:00:00`);
+  return Number.isNaN(parsed.getTime())
+    ? value
+    : parsed.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+}
+
 function Age({ days }: { days?: number | null }) {
   if (days == null) return null;
   const tone = days >= 90 ? "age-chip-danger" : days >= 60 ? "age-chip-warning" : "age-chip-neutral";
@@ -80,7 +87,7 @@ export function InventoryPage({ online }: { online: boolean }) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [correctionConfirm, setCorrectionConfirm] = useState(false);
   const [archiveConfirm, setArchiveConfirm] = useState(false);
-  const [action, setAction] = useState<"return" | "reverse" | null>(null);
+  const [action, setAction] = useState<"reverse" | null>(null);
   const [reason, setReason] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [importOpen, setImportOpen] = useState(false);
@@ -204,34 +211,21 @@ export function InventoryPage({ online }: { online: boolean }) {
   });
   const change = useMutation({
     mutationFn: () =>
-      api(
-        `/api/v1/inventory/${selected!.id}/${action === "return" ? "return" : "reverse-sale"}`,
-        {
-          method: "POST",
-          body: JSON.stringify(
-            action === "return"
-              ? {
-                  return_date: indiaBusinessDate(),
-                  reason: reason || null,
-                  expected_version: selected!.version,
-                }
-              : {
-                  reversal_date: indiaBusinessDate(),
-                  reason,
-                  expected_version: selected!.version,
-                },
-          ),
-        },
-      ),
+      api(`/api/v1/inventory/${selected!.id}/reverse-sale`, {
+        method: "POST",
+        body: JSON.stringify({
+          reversal_date: indiaBusinessDate(),
+          reason,
+          expected_version: selected!.version,
+        }),
+      }),
     onSuccess: () => {
       setAction(null);
       setSelected(null);
       setReason("");
       qc.invalidateQueries({ queryKey: ["inventory"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
-      toast.success(
-        action === "return" ? "Item returned to stock" : "Sale reversed",
-      );
+      toast.success("Sale reversed; correct daily sales separately if needed");
     },
   });
   const previewImport = async () => {
@@ -532,7 +526,7 @@ export function InventoryPage({ online }: { online: boolean }) {
       )}
       {editing && (
         <Modal
-          title={historyOpen ? "History" : "Edit inventory"}
+          title={historyOpen ? "Purchase history" : "Edit inventory"}
           description={editing.item_code}
           onClose={() => {
             setEditing(null);
@@ -544,16 +538,20 @@ export function InventoryPage({ online }: { online: boolean }) {
           {historyOpen ? (
             <div className="history-view">
               {!editing.archived_at && <button className="ghost history-back" type="button" onClick={() => setHistoryOpen(false)}>
-                ‹ Edit item
+                ‹ Back to item
               </button>}
               {history.isLoading ? <p className="muted">Loading history...</p> : history.error ? <p className="error" role="alert">Could not load history.</p> : history.data?.entries?.length ? history.data.entries.map((entry, index) => (
-                <div className="history-event" key={`${entry.event_type}-${entry.recorded_at}-${index}`}>
+                <div className={`history-event${index === history.data.entries.length - 1 ? " history-event-last" : ""}`} key={`${entry.event_type}-${entry.recorded_at}-${index}`}>
                   <span className="history-dot" aria-hidden="true" />
-                  <div>
-                    <strong>{entry.event_type === "CORRECTION" ? `Correction · ${formatINR(entry.purchase_price_paise ?? 0)}` : `Original purchase · ${formatINR(entry.purchase_price_paise ?? 0)}`}</strong>
-                    <small>{entry.event_date} · {formatRecordedAt(entry.recorded_at)}</small>
-                    {entry.purchase_date && <small>Purchase: {entry.purchase_date} · {formatINR(entry.purchase_price_paise ?? 0)}</small>}
-                    {entry.previous_purchase_date && <small>Previous: {entry.previous_purchase_date} · {formatINR(entry.previous_purchase_price_paise ?? 0)}</small>}
+                  <div className="history-event-body">
+                    <div className="history-event-heading">
+                      <strong>{entry.event_type === "CORRECTION" ? "Correction" : "Original purchase"}</strong>
+                      <strong className="history-amount">{formatINR(entry.purchase_price_paise ?? 0)}</strong>
+                    </div>
+                    <time dateTime={entry.event_date}>{formatHistoryDate(entry.event_date)}</time>
+                    <small>Recorded {formatRecordedAt(entry.recorded_at)}</small>
+                    {entry.purchase_date && <small>Purchase date {formatHistoryDate(entry.purchase_date)}</small>}
+                    {entry.previous_purchase_date && <small>Previous purchase {formatHistoryDate(entry.previous_purchase_date)} · {formatINR(entry.previous_purchase_price_paise ?? 0)}</small>}
                   </div>
                 </div>
               )) : <p className="muted">No history recorded.</p>}
@@ -588,7 +586,7 @@ export function InventoryPage({ online }: { online: boolean }) {
               {correctionConfirm && <p className="warning-panel" role="status"><AlertCircle size={16} /><span><strong>Historical correction</strong><br />This may affect an earlier report. The original purchase record will be preserved.</span></p>}
               {archiveConfirm && <p className="warning-panel" role="alert"><strong>Archive this entry?</strong><br />It will leave active inventory and reports, while its history remains preserved.</p>}
               {update.error && <p className="error" role="alert">{(update.error as Error).message}</p>}
-              {editing.current_status === "SOLD" && <div className="dialog-actions"><button className="secondary" type="button" disabled={!online} onClick={() => { setSelected(editing); setEditing(null); setAction("return"); }}>Mark returned</button><button className="danger" type="button" disabled={!online} onClick={() => { setSelected(editing); setEditing(null); setAction("reverse"); }}>Reverse sale</button></div>}
+              {editing.current_status === "SOLD" && <div className="dialog-actions"><button className="danger" type="button" disabled={!online} onClick={() => { setSelected(editing); setEditing(null); setAction("reverse"); }}>Reverse sale</button></div>}
               <div className="dialog-actions">
                 <button className="secondary" type="button" onClick={() => setHistoryOpen(true)} disabled={!online}>History</button>
                 {editing.current_status !== "SOLD" && (!archiveConfirm ? <button className="danger inventory-delete" type="button" onClick={() => setArchiveConfirm(true)} disabled={!online || archive.isPending}><Trash2 size={16} />Archive</button> : <button className="danger" type="button" onClick={() => archive.mutate()} disabled={!online || archive.isPending}>{archive.isPending ? "Archiving..." : "Confirm archive"}</button>)}
@@ -612,13 +610,6 @@ export function InventoryPage({ online }: { online: boolean }) {
           {selected.current_status === "SOLD" && !action && (
             <div className="dialog-actions">
               <button
-                className="secondary"
-                disabled={!online}
-                onClick={() => setAction("return")}
-              >
-                Mark returned
-              </button>
-              <button
                 className="danger"
                 disabled={!online}
                 onClick={() => setAction("reverse")}
@@ -630,11 +621,11 @@ export function InventoryPage({ online }: { online: boolean }) {
           {action && (
             <div className="form">
               <label>
-                Reason{action === "reverse" && " (required)"}
+                Reason (required)
                 <textarea
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
-                  required={action === "reverse"}
+                  required
                   rows={3}
                 />
               </label>
@@ -642,15 +633,11 @@ export function InventoryPage({ online }: { online: boolean }) {
                 <button
                   className="primary"
                   disabled={
-                    change.isPending || (action === "reverse" && !reason.trim())
+                    change.isPending || !reason.trim()
                   }
                   onClick={() => change.mutate()}
                 >
-                  {change.isPending
-                    ? "Saving..."
-                    : action === "return"
-                      ? "Confirm return"
-                      : "Confirm reversal"}
+                  {change.isPending ? "Saving..." : "Confirm reversal"}
                 </button>
               </div>
             </div>
