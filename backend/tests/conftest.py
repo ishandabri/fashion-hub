@@ -16,11 +16,11 @@ os.environ["FRONTEND_ORIGIN"] = "http://testserver"
 @pytest.fixture(autouse=True)
 def clean_database():
     from app.db import Base, SessionLocal, engine
-    from app.models import AuditLog, DailySale, InventoryEvent, InventoryItem, InventoryPurchaseRevision, OtherExpense, RecurringExpense, RecurringExpenseVersion
+    from app.models import AuditLog, DailySale, InventoryEvent, InventoryItem, InventoryPurchaseRevision, OtherExpense
 
     Base.metadata.create_all(engine)
     with SessionLocal() as db:
-        for model in (AuditLog, InventoryPurchaseRevision, InventoryEvent, DailySale, OtherExpense, RecurringExpenseVersion, RecurringExpense, InventoryItem):
+        for model in (AuditLog, InventoryPurchaseRevision, InventoryEvent, DailySale, OtherExpense, InventoryItem):
             db.query(model).delete()
         db.commit()
     yield

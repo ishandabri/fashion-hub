@@ -125,30 +125,6 @@ class ExpenseCategory(Base):
     is_active: Mapped[bool] = mapped_column(default=True)
 
 
-class RecurringExpense(Base):
-    __tablename__ = "recurring_expenses"
-    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    expense_name: Mapped[str] = mapped_column(String(120))
-    category: Mapped[str] = mapped_column(String(100), default="Miscellaneous")
-    category_id: Mapped[UUID | None] = mapped_column(ForeignKey("expense_categories.id"), nullable=True)
-    is_active: Mapped[bool] = mapped_column(default=True)
-    paused_from_month: Mapped[date | None] = mapped_column(Date, nullable=True)
-    resumed_from_month: Mapped[date | None] = mapped_column(Date, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
-    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
-    versions: Mapped[list["RecurringExpenseVersion"]] = relationship(cascade="all, delete-orphan")
-
-
-class RecurringExpenseVersion(Base):
-    __tablename__ = "recurring_expense_versions"
-    __table_args__ = (Index("ix_recurring_versions_effective_range", "recurring_expense_id", "effective_start_month", "effective_end_month"),)
-    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    recurring_expense_id: Mapped[UUID] = mapped_column(ForeignKey("recurring_expenses.id"), index=True)
-    amount_paise: Mapped[int] = mapped_column(Integer)
-    effective_start_month: Mapped[date] = mapped_column(Date)
-    effective_end_month: Mapped[date | None] = mapped_column(Date, nullable=True)
-
-
 class OtherExpense(Base):
     __tablename__ = "other_expenses"
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)

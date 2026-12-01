@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from .config import get_settings
 from .business_time import business_month, business_today, month_start
 from .db import SessionLocal, get_db
-from .models import AuditLog, DailySale, EventType, ImportBatch, InventoryEvent, InventoryItem, InventoryPurchaseRevision, InventoryStatus, LoginAttempt, OtherExpense, RecurringExpense, RecurringExpenseVersion, SessionRecord, User, PushSubscription
+from .models import AuditLog, DailySale, EventType, ImportBatch, InventoryEvent, InventoryItem, InventoryPurchaseRevision, InventoryStatus, LoginAttempt, OtherExpense, SessionRecord, User, PushSubscription
 from .schemas import (
     DashboardResponse,
     ClientEvent,
@@ -39,9 +39,6 @@ from .schemas import (
     OtherExpenseUpdate,
     OtherExpenseResponse,
     AuditHistoryResponse,
-    RecurringExpenseCreate,
-    RecurringExpensePause,
-    RecurringExpenseResponse,
     SellRequest,
     UserResponse,
     PushSubscriptionCreate,
@@ -67,10 +64,6 @@ def _raise_inventory_code_conflict(error: IntegrityError) -> None:
     if _is_inventory_code_unique_violation(error):
         raise HTTPException(status_code=409, detail="Item code already exists") from None
     raise error
-
-
-def previous_month_start(value: date) -> date:
-    return date(value.year - 1, 12, 1) if value.month == 1 else date(value.year, value.month - 1, 1)
 
 
 def bootstrap(db: Session) -> None:
@@ -165,8 +158,9 @@ def login(payload: LoginRequest, request: Request, response: Response, db: Sessi
         db.add(LoginAttempt(key=key)); db.commit()
         raise HTTPException(status_code=401, detail="Invalid username or password")
     token, csrf = create_session(db, str(user.id))
-    response.set_cookie("store_session", token, httponly=True, secure=settings.app_env == "production", samesite="lax", max_age=43200, path="/")
-    response.set_cookie("csrf_token", csrf, httponly=False, secure=settings.app_env == "production", samesite="lax", max_age=43200, path="/")
+    session_max_age = settings.session_lifetime_days * 24 * 60 * 60
+    response.set_cookie("store_session", token, httponly=True, secure=settings.app_env == "production", samesite="lax", max_age=session_max_age, path="/")
+    response.set_cookie("csrf_token", csrf, httponly=False, secure=settings.app_env == "production", samesite="lax", max_age=session_max_age, path="/")
     return user
 
 
@@ -274,107 +268,6 @@ def delete_sale(sale_id: UUID, expected_version: int | None = Query(default=None
     db.commit()
 
 
-@app.get("/api/v1/recurring-expenses", response_model=list[RecurringExpenseResponse])
-def list_recurring_expenses(db: Session = Depends(get_db), _user: User = Depends(current_user)):
-    expenses = list(db.scalars(select(RecurringExpense).order_by(RecurringExpense.expense_name)).all())
-    return [
-        {**{
-            "id": expense.id,
-            "expense_name": expense.expense_name,
-            "category": expense.category,
-            "is_active": expense.is_active,
-            "paused_from_month": expense.paused_from_month,
-            "resumed_from_month": expense.resumed_from_month,
-        }, **{
-            "amount_paise": sorted(expense.versions, key=lambda version: version.effective_start_month, reverse=True)[0].amount_paise,
-            "effective_start_month": sorted(expense.versions, key=lambda version: version.effective_start_month, reverse=True)[0].effective_start_month,
-            "effective_end_month": sorted(expense.versions, key=lambda version: version.effective_start_month, reverse=True)[0].effective_end_month,
-        }}
-        for expense in expenses if expense.versions
-    ]
-
-
-@app.post("/api/v1/recurring-expenses", response_model=RecurringExpenseResponse, status_code=201)
-def create_recurring_expense(payload: RecurringExpenseCreate, db: Session = Depends(get_db), user: User = Depends(current_user)):
-    expense = RecurringExpense(expense_name=payload.expense_name, category=payload.category)
-    expense.versions.append(RecurringExpenseVersion(amount_paise=payload.amount_paise, effective_start_month=payload.effective_start_month, effective_end_month=payload.effective_end_month))
-    db.add(expense)
-    db.flush()
-    db.add(AuditLog(entity_type="recurring_expense", entity_id=str(expense.id), action="CREATE", new_values_json=json.dumps(payload.model_dump(mode="json")), user_id=user.id))
-    db.commit()
-    db.refresh(expense)
-    return {**payload.model_dump(), "id": expense.id, "is_active": expense.is_active, "paused_from_month": expense.paused_from_month, "resumed_from_month": expense.resumed_from_month}
-
-
-@app.post("/api/v1/recurring-expenses/{expense_id}/pause", response_model=RecurringExpenseResponse)
-def pause_recurring_expense(expense_id: UUID, payload: RecurringExpensePause, db: Session = Depends(get_db), user: User = Depends(current_user)):
-    expense = db.get(RecurringExpense, expense_id)
-    if not expense:
-        raise HTTPException(status_code=404, detail="Recurring expense not found")
-    if not expense.is_active:
-        raise HTTPException(status_code=409, detail="Recurring expense is already paused")
-    latest_version = max(expense.versions, key=lambda version: version.effective_start_month, default=None)
-    if latest_version and payload.pause_from_month < latest_version.effective_start_month:
-        raise HTTPException(status_code=422, detail="Pause month cannot precede the expense start month")
-    expense.is_active = False
-    expense.paused_from_month = payload.pause_from_month
-    expense.resumed_from_month = None
-    db.add(AuditLog(entity_type="recurring_expense", entity_id=str(expense.id), action="PAUSE", old_values_json=json.dumps({"is_active": True, "paused_from_month": None, "resumed_from_month": None}), new_values_json=json.dumps({"is_active": False, "paused_from_month": payload.pause_from_month.isoformat(), "resumed_from_month": None}), user_id=user.id))
-    db.commit()
-    db.refresh(expense)
-    version = max(expense.versions, key=lambda item: item.effective_start_month)
-    return {"id": expense.id, "expense_name": expense.expense_name, "category": expense.category, "amount_paise": version.amount_paise, "effective_start_month": version.effective_start_month, "effective_end_month": version.effective_end_month, "is_active": expense.is_active, "paused_from_month": expense.paused_from_month, "resumed_from_month": expense.resumed_from_month}
-
-
-@app.post("/api/v1/recurring-expenses/{expense_id}/resume", response_model=RecurringExpenseResponse)
-def resume_recurring_expense(expense_id: UUID, db: Session = Depends(get_db), user: User = Depends(current_user)):
-    expense = db.get(RecurringExpense, expense_id)
-    if not expense:
-        raise HTTPException(status_code=404, detail="Recurring expense not found")
-    if expense.is_active:
-        raise HTTPException(status_code=409, detail="Recurring expense is already active")
-    today = business_today()
-    resume_month = date(today.year, today.month, 1)
-    if expense.paused_from_month and resume_month < expense.paused_from_month:
-        raise HTTPException(status_code=422, detail="Resume month cannot precede the pause month")
-    expense.is_active = True
-    expense.resumed_from_month = resume_month
-    db.add(AuditLog(entity_type="recurring_expense", entity_id=str(expense.id), action="RESUME", old_values_json=json.dumps({"is_active": False, "paused_from_month": expense.paused_from_month.isoformat() if expense.paused_from_month else None, "resumed_from_month": None}), new_values_json=json.dumps({"is_active": True, "paused_from_month": expense.paused_from_month.isoformat() if expense.paused_from_month else None, "resumed_from_month": resume_month.isoformat()}), user_id=user.id))
-    db.commit()
-    db.refresh(expense)
-    version = max(expense.versions, key=lambda item: item.effective_start_month)
-    return {"id": expense.id, "expense_name": expense.expense_name, "category": expense.category, "amount_paise": version.amount_paise, "effective_start_month": version.effective_start_month, "effective_end_month": version.effective_end_month, "is_active": expense.is_active, "paused_from_month": expense.paused_from_month, "resumed_from_month": expense.resumed_from_month}
-
-
-@app.patch("/api/v1/recurring-expenses/{expense_id}", response_model=RecurringExpenseResponse)
-def update_recurring_expense(expense_id: UUID, payload: RecurringExpenseCreate, db: Session = Depends(get_db), user: User = Depends(current_user)):
-    expense = db.get(RecurringExpense, expense_id)
-    if not expense:
-        raise HTTPException(status_code=404, detail="Recurring expense not found")
-    if not expense.is_active:
-        raise HTTPException(status_code=409, detail="Resume the recurring expense before editing it")
-    versions = sorted(expense.versions, key=lambda version: version.effective_start_month)
-    if not versions or payload.effective_start_month < versions[0].effective_start_month:
-        raise HTTPException(status_code=422, detail="Effective month cannot precede the expense start month")
-    matching = next((version for version in versions if version.effective_start_month == payload.effective_start_month), None)
-    old = {"expense_name": expense.expense_name, "category": expense.category, "amount_paise": matching.amount_paise if matching else versions[-1].amount_paise, "effective_start_month": payload.effective_start_month.isoformat()}
-    expense.expense_name = payload.expense_name
-    expense.category = payload.category
-    if matching:
-        matching.amount_paise = payload.amount_paise
-        matching.effective_end_month = payload.effective_end_month
-    else:
-        if payload.effective_start_month <= versions[-1].effective_start_month:
-            raise HTTPException(status_code=422, detail="New recurring-expense versions must start after the latest version")
-        versions[-1].effective_end_month = previous_month_start(payload.effective_start_month)
-        expense.versions.append(RecurringExpenseVersion(amount_paise=payload.amount_paise, effective_start_month=payload.effective_start_month, effective_end_month=payload.effective_end_month))
-    db.add(AuditLog(entity_type="recurring_expense", entity_id=str(expense.id), action="UPDATE_VERSION", old_values_json=json.dumps(old), new_values_json=json.dumps(payload.model_dump(mode="json")), user_id=user.id))
-    db.commit()
-    db.refresh(expense)
-    version = max(expense.versions, key=lambda item: item.effective_start_month)
-    return {"id": expense.id, "expense_name": expense.expense_name, "category": expense.category, "amount_paise": version.amount_paise, "effective_start_month": version.effective_start_month, "effective_end_month": version.effective_end_month, "is_active": expense.is_active, "paused_from_month": expense.paused_from_month, "resumed_from_month": expense.resumed_from_month}
-
-
 @app.get("/api/v1/expenses", response_model=list[OtherExpenseResponse])
 def list_other_expenses(archived: bool = Query(default=False), db: Session = Depends(get_db), _user: User = Depends(current_user)):
     return list(db.scalars(select(OtherExpense).where(OtherExpense.deleted_at.is_not(None) if archived else OtherExpense.deleted_at.is_(None)).order_by(OtherExpense.expense_date.desc())).all())
@@ -429,13 +322,6 @@ def expense_history(expense_id: UUID, db: Session = Depends(get_db), _user: User
     if not db.get(OtherExpense, expense_id):
         raise HTTPException(status_code=404, detail="Expense not found")
     return audit_history("other_expense", expense_id, db)
-
-
-@app.get("/api/v1/recurring-expenses/{expense_id}/history", response_model=AuditHistoryResponse)
-def recurring_expense_history(expense_id: UUID, db: Session = Depends(get_db), _user: User = Depends(current_user)):
-    if not db.get(RecurringExpense, expense_id):
-        raise HTTPException(status_code=404, detail="Recurring expense not found")
-    return audit_history("recurring_expense", expense_id, db)
 
 
 @app.get("/api/v1/inventory", response_model=InventoryPage)
@@ -805,8 +691,7 @@ def dashboard(month: str = Query(pattern=r"^\d{4}-\d{2}$"), db: Session = Depend
     closing, unsold_count = int(closing_row.closing or 0), int(closing_row.count or 0)
     gross = sales - cogs
     other_expenses = db.scalar(select(func.coalesce(func.sum(OtherExpense.amount_paise), 0)).where(OtherExpense.deleted_at.is_(None), OtherExpense.expense_date >= start, OtherExpense.expense_date < next_start)) or 0
-    recurring_expenses = 0
-    operating_expenses = recurring_expenses + other_expenses
+    operating_expenses = other_expenses
     net_operating_profit = gross - operating_expenses
     opening_events = (select(InventoryEvent.inventory_item_id.label("item_id"), InventoryEvent.event_type.label("event_type"), func.row_number().over(partition_by=InventoryEvent.inventory_item_id, order_by=(effective_event_date.desc(), InventoryEvent.created_at.desc(), InventoryEvent.id.desc())).label("position")).select_from(InventoryEvent).join(basis, basis.c.inventory_item_id == InventoryEvent.inventory_item_id).where(effective_event_date < start, InventoryEvent.event_type != EventType.CORRECTION).cte("opening_inventory_events"))
     opening_inventory = int(db.execute(select(func.coalesce(func.sum(basis.c.purchase_price_paise), 0)).join(InventoryItem, InventoryItem.id == basis.c.inventory_item_id).join(opening_events, opening_events.c.item_id == InventoryItem.id).where(opening_events.c.position == 1, opening_events.c.event_type.in_((EventType.PURCHASED, EventType.RETURNED, EventType.SALE_REVERSED)), InventoryItem.archived_at.is_(None))).scalar_one() or 0)
@@ -831,5 +716,5 @@ def dashboard(month: str = Query(pattern=r"^\d{4}-\d{2}$"), db: Session = Depend
     previous = trend[-2] if len(trend) > 1 else None
     comparisons = {key: {"current_paise": int(value), "previous_paise": int(previous[key]) if previous else None, "change_paise": int(value - previous[key]) if previous else None} for key, value in (("sales_paise", sales), ("gross_profit_paise", gross), ("net_operating_profit_paise", net_operating_profit))}
     reconciliation_difference = closing - (opening_inventory + purchases - cogs)
-    return DashboardResponse(month=month, sales_paise=sales, purchases_paise=purchases, cogs_paise=cogs, gross_profit_paise=gross, gross_margin_percentage=(gross / sales * 100) if sales else None, recurring_expenses_paise=recurring_expenses, other_expenses_paise=other_expenses, net_operating_profit_paise=net_operating_profit, operating_margin_percentage=(net_operating_profit / sales * 100) if sales else None, closing_inventory_paise=closing, unsold_item_count=unsold_count, provisional=month == business_month(), trend=trend, comparisons=comparisons, expense_breakdown=[{"category": category, "amount_paise": amount} for category, amount in breakdown_map.items()], ageing_buckets=[{"bucket": key, "item_count": values[0], "value_paise": values[1]} for key, values in ageing.items()], reconciliation={"opening_inventory_paise": opening_inventory, "purchases_paise": purchases, "cogs_paise": cogs, "closing_inventory_paise": closing, "difference_paise": reconciliation_difference, "warning": reconciliation_difference != 0})
+    return DashboardResponse(month=month, sales_paise=sales, purchases_paise=purchases, cogs_paise=cogs, gross_profit_paise=gross, gross_margin_percentage=(gross / sales * 100) if sales else None, other_expenses_paise=other_expenses, net_operating_profit_paise=net_operating_profit, operating_margin_percentage=(net_operating_profit / sales * 100) if sales else None, closing_inventory_paise=closing, unsold_item_count=unsold_count, provisional=month == business_month(), trend=trend, comparisons=comparisons, expense_breakdown=[{"category": category, "amount_paise": amount} for category, amount in breakdown_map.items()], ageing_buckets=[{"bucket": key, "item_count": values[0], "value_paise": values[1]} for key, values in ageing.items()], reconciliation={"opening_inventory_paise": opening_inventory, "purchases_paise": purchases, "cogs_paise": cogs, "closing_inventory_paise": closing, "difference_paise": reconciliation_difference, "warning": reconciliation_difference != 0})
 

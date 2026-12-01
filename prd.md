@@ -87,11 +87,11 @@ Infrastructure: Docker, Docker Compose, ARM64-compatible images, one API contain
 
 ## Data model
 
-Use UUID-backed tables for `users`, `daily_sales`, `inventory_items`, inventory events, manually entered expenses, expense categories, audit logs, and import batches. Legacy recurring-expense tables may remain for migration compatibility but are not part of the product behavior. Enforce foreign keys, WAL mode, busy timeout, indexes, transactional writes, normalized case-insensitive item codes, versioning, and complete audit history. Store UTC timestamps and separate ISO business dates.
+Use UUID-backed tables for `users`, `daily_sales`, `inventory_items`, inventory events, manually entered expenses, expense categories, audit logs, and import batches. Recurring-expense tables and APIs are removed; no recurring-expense data is part of the product. Enforce foreign keys, WAL mode, busy timeout, indexes, transactional writes, normalized case-insensitive item codes, versioning, and complete audit history. Store UTC timestamps and separate ISO business dates.
 
 ## API surface
 
-Prefix REST endpoints with `/api/v1`. Include secure auth endpoints, CRUD for sales and manually entered expenses, inventory CRUD and event actions, report endpoints, CSV import preview/commit, and inventory/P&L export. Legacy recurring-expense endpoints may remain available only for migration compatibility and are not used by the app. Use Pydantic schemas, pagination, filtering, sorting, structured errors, status codes, backend validation, and optimistic concurrency.
+Prefix REST endpoints with `/api/v1`. Include secure auth endpoints, CRUD for sales and manually entered expenses, inventory CRUD and event actions, report endpoints, CSV import preview/commit, and inventory/P&L export. Do not expose recurring-expense endpoints. Use Pydantic schemas, pagination, filtering, sorting, structured errors, status codes, backend validation, and optimistic concurrency.
 
 ## Security
 
@@ -99,7 +99,7 @@ Prefix REST endpoints with `/api/v1`. Include secure auth endpoints, CRUD for sa
 
 The authenticated PWA may opt each device into web push from the top-bar bell. Enabled devices receive a reminder after 21:00 on non-Sundays when no daily-sales record exists (including an explicit zero), and a monthly-expense reminder at 20:00 on the last Monday. The Raspberry Pi dispatcher catches up after downtime and records delivery idempotently.
 
-Use Argon2id or equivalent password hashing, secure HTTP-only SameSite cookies, CSRF protection, login rate limiting, HTTPS in production, strict CORS, security headers, session expiry, logout, safe upload validation and size limits, parameterized queries, environment secrets, no frontend secrets, no debug endpoints, and safe errors without stack traces. Never expose SQLite directly.
+Use Argon2id or equivalent password hashing, secure HTTP-only SameSite cookies, CSRF protection, login rate limiting, HTTPS in production, strict CORS, security headers, one-year absolute server-side session expiry, logout, safe upload validation and size limits, parameterized queries, environment secrets, no frontend secrets, no debug endpoints, and safe errors without stack traces. Never expose SQLite directly.
 
 ## PWA and offline behavior
 

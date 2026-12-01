@@ -6,7 +6,7 @@ from typing import Literal
 from uuid import UUID
 from urllib.parse import urlparse
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 MAX_SAFE_PAISE = 9_007_199_254_740_991
 
@@ -152,7 +152,6 @@ class DashboardResponse(BaseModel):
     cogs_paise: int
     gross_profit_paise: int
     gross_margin_percentage: float | None
-    recurring_expenses_paise: int
     other_expenses_paise: int
     net_operating_profit_paise: int
     operating_margin_percentage: float | None
@@ -164,43 +163,6 @@ class DashboardResponse(BaseModel):
     expense_breakdown: list[dict] = []
     ageing_buckets: list[dict] = []
     reconciliation: dict = {}
-
-
-class RecurringExpenseCreate(BaseModel):
-    expense_name: str = Field(min_length=1, max_length=120)
-    category: str = Field(default="Miscellaneous", min_length=1, max_length=100)
-    amount_paise: int = Field(ge=0, le=MAX_SAFE_PAISE)
-    effective_start_month: date
-    effective_end_month: date | None = None
-
-    @model_validator(mode="after")
-    def validate_effective_months(self):
-        if self.effective_start_month.day != 1:
-            raise ValueError("Effective start month must be the first day of a month")
-        if self.effective_end_month and self.effective_end_month.day != 1:
-            raise ValueError("Effective end month must be the first day of a month")
-        if self.effective_end_month and self.effective_end_month < self.effective_start_month:
-            raise ValueError("End month cannot precede start month")
-        return self
-
-
-class RecurringExpensePause(BaseModel):
-    pause_from_month: date
-
-    @field_validator("pause_from_month")
-    @classmethod
-    def validate_pause_month(cls, value: date) -> date:
-        if value.day != 1:
-            raise ValueError("Pause month must be the first day of a month")
-        return value
-
-
-class RecurringExpenseResponse(RecurringExpenseCreate):
-    model_config = ConfigDict(from_attributes=True)
-    id: UUID
-    is_active: bool
-    paused_from_month: date | None = None
-    resumed_from_month: date | None = None
 
 
 class OtherExpenseCreate(BaseModel):

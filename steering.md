@@ -19,7 +19,7 @@ This document records project-wide decisions. Update it when a decision changes.
 | Backend | FastAPI, Pydantic v2, SQLAlchemy 2, Alembic, SQLite, Uvicorn |
 | Frontend | React, strict TypeScript, Vite, Tailwind CSS, React Router, TanStack Query, React Hook Form, Zod, Recharts, date-fns, vite-plugin-pwa |
 | Deployment | Docker and Docker Compose on Raspberry Pi 4 ARM64; persistent SQLite volume or bind mount |
-| Authentication | One shared shop account for v1 with secure HTTP-only session cookies |
+| Authentication | One shared shop account for v1 with secure HTTP-only session cookies and a one-year absolute server-side session lifetime |
 | Offline mode | Cache static assets only; financial data entry is online-only in v1 |
 | PWA updates | Check once on page load/app open and once on suspended-app resume; automatically activate and reload a ready release; no periodic polling |
 | Release identity | Annotated SemVer Git tags; build metadata includes version, Git revision, and UTC build time |
@@ -31,7 +31,7 @@ This document records project-wide decisions. Update it when a decision changes.
 | Documentation | Keep PRD, UX, design, steering, and agent guidance current as the app evolves |
 | Dashboard hierarchy | Right-aligned month control in the title row; minimal summary with Sales and Operating profit cards, one inventory-ageing visual using 0–90, 91–180, 181–270, and 271+ day buckets, the 12-month chart, and expandable detailed reports; no unsold-item KPI or ageing attention panel |
 | Dashboard currency display | Dashboard amounts at or below ₹1,000 show whole rupees; amounts above ₹1,000 show two decimals with Indian K/L/Cr units, while chart axes remain compact |
-| Expense entry | Entries has only Sales and Expenses tabs; every expense is entered manually. Recurring-expense rules are not part of the product UI or reporting. |
+| Expense entry | Entries has only Sales and Expenses tabs; every expense is entered manually. Recurring expenses are removed from the product and API. |
 | Inventory corrections | Purchase date/cost corrections require confirmation, append immutable purchase revisions, restate affected reports, and are viewed through History in the existing edit dialog |
 | Edit modal workflow | Inventory, sales, and expenses use one focused edit modal. Historical, archive, and delete confirmations stay inline; no stacked confirmation modal is opened |
 | Entry history | Sales and expense edit modals expose field-level audit History and Archived filters. Archived entries are read-only History views |

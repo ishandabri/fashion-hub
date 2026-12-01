@@ -9,9 +9,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .db import get_db
+from .config import get_settings
 from .models import SessionRecord, User
 
 hasher = PasswordHasher()
+settings = get_settings()
 
 def hash_password(password: str) -> str:
     return hasher.hash(password)
@@ -27,7 +29,7 @@ def digest(value: str) -> str:
 
 def create_session(db: Session, user_id: str) -> tuple[str, str]:
     token, csrf = token_urlsafe(32), token_urlsafe(24)
-    db.add(SessionRecord(token_hash=digest(token), csrf_token_hash=digest(csrf), user_id=UUID(user_id), expires_at=(datetime.now(timezone.utc) + timedelta(hours=12)).replace(tzinfo=None)))
+    db.add(SessionRecord(token_hash=digest(token), csrf_token_hash=digest(csrf), user_id=UUID(user_id), expires_at=(datetime.now(timezone.utc) + timedelta(days=settings.session_lifetime_days)).replace(tzinfo=None)))
     db.commit()
     return token, csrf
 

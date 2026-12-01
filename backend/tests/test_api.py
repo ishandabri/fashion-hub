@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.db import SessionLocal
 from app.main import app
-from app.models import InventoryItem, LoginAttempt
+from app.models import InventoryItem, LoginAttempt, SessionRecord
 
 
 def login(client: TestClient) -> None:
@@ -22,6 +22,21 @@ def test_authentication_and_protected_routes():
         assert client.get("/api/v1/inventory").status_code == 401
         login(client)
         assert client.get("/api/v1/auth/me").json()["username"] == "test-owner"
+
+
+def test_login_uses_one_year_session_and_cookie_expiry():
+    with TestClient(app) as client:
+        response = client.post("/api/v1/auth/login", json={"username": "test-owner", "password": "test-password"})
+        assert response.status_code == 200
+        cookies = response.headers.get_list("set-cookie")
+        assert any("store_session=" in cookie and "Max-Age=31536000" in cookie for cookie in cookies)
+        assert any("csrf_token=" in cookie and "Max-Age=31536000" in cookie for cookie in cookies)
+
+    with SessionLocal() as db:
+        session = db.query(SessionRecord).order_by(SessionRecord.expires_at.desc()).first()
+        assert session is not None
+        remaining = session.expires_at - datetime.utcnow()
+        assert timedelta(days=364, hours=23) < remaining <= timedelta(days=365)
 
 
 def test_login_attempt_cleanup_removes_expired_rows():
@@ -261,13 +276,6 @@ def test_future_purchase_date_is_rejected():
         assert response.status_code == 422
 
 
-def test_recurring_expense_requires_month_start():
-    with TestClient(app) as client:
-        login(client)
-        response = client.post("/api/v1/recurring-expenses", json={"expense_name": "Rent", "amount_paise": 10000, "effective_start_month": "2026-11-02"})
-        assert response.status_code == 422
-
-
 def test_inventory_search_and_cursor_pagination():
     with TestClient(app) as client:
         login(client)
@@ -307,9 +315,7 @@ def test_inventory_import_preview_and_commit_share_validation():
 def test_expenses_and_dashboard_include_manual_expense_totals():
     with TestClient(app) as client:
         login(client)
-        assert client.post("/api/v1/recurring-expenses", json={"expense_name": "Rent", "category": "Rent", "amount_paise": 1500000, "effective_start_month": "2026-11-01"}).status_code == 201
         assert client.post("/api/v1/expenses", json={"expense_date": "2026-11-19", "category": "Transport", "description": "Delivery", "amount_paise": 25000}).status_code == 201
-        assert client.get("/api/v1/recurring-expenses").status_code == 200
         dashboard = client.get("/api/v1/reports/dashboard?month=2026-11").json()
         assert dashboard["other_expenses_paise"] == 25000
         assert dashboard["net_operating_profit_paise"] == -25000
@@ -354,43 +360,3 @@ def test_dashboard_closing_inventory_uses_selected_month_end():
         november = client.get("/api/v1/reports/dashboard?month=2026-11").json()
         assert october["closing_inventory_paise"] == 45000
         assert november["closing_inventory_paise"] == 0
-
-
-def test_legacy_recurring_expense_does_not_affect_reports():
-    with TestClient(app) as client:
-        login(client)
-        created = client.post("/api/v1/recurring-expenses", json={"expense_name": "Rent", "amount_paise": 10000, "effective_start_month": "2026-11-01"})
-        assert created.status_code == 201
-        paused = client.post(f"/api/v1/recurring-expenses/{created.json()['id']}/pause", json={"pause_from_month": "2026-12-01"})
-        assert paused.status_code == 200
-        assert paused.json()["is_active"] is False
-        assert paused.json()["paused_from_month"] == "2026-12-01"
-        november = client.get("/api/v1/reports/dashboard?month=2026-11").json()
-        december = client.get("/api/v1/reports/dashboard?month=2026-12").json()
-        assert november["recurring_expenses_paise"] == 0
-        assert december["recurring_expenses_paise"] == 0
-
-
-def test_legacy_recurring_expense_history_is_preserved_but_not_reported():
-    with TestClient(app) as client:
-        login(client)
-        created = client.post("/api/v1/recurring-expenses", json={"expense_name": "Rent", "amount_paise": 10000, "effective_start_month": "2026-10-01"}).json()
-        paused = client.post(f"/api/v1/recurring-expenses/{created['id']}/pause", json={"pause_from_month": "2026-11-01"}).json()
-        resumed = client.post(f"/api/v1/recurring-expenses/{created['id']}/resume")
-        assert resumed.status_code == 200
-        assert resumed.json()["is_active"] is True
-        assert resumed.json()["paused_from_month"] == "2026-11-01"
-        assert resumed.json()["resumed_from_month"] == "2026-11-01"
-        assert client.get("/api/v1/reports/dashboard?month=2026-10").json()["recurring_expenses_paise"] == 0
-        assert client.get("/api/v1/reports/dashboard?month=2026-11").json()["recurring_expenses_paise"] == 0
-
-
-def test_legacy_recurring_expense_versions_do_not_affect_reports():
-    with TestClient(app) as client:
-        login(client)
-        created = client.post("/api/v1/recurring-expenses", json={"expense_name": "Salary", "amount_paise": 10000, "effective_start_month": "2026-11-01"}).json()
-        edited = client.patch(f"/api/v1/recurring-expenses/{created['id']}", json={"expense_name": "Salary", "amount_paise": 15000, "effective_start_month": "2026-12-01"})
-        assert edited.status_code == 200
-        assert client.get("/api/v1/reports/dashboard?month=2026-11").json()["recurring_expenses_paise"] == 0
-        assert client.get("/api/v1/reports/dashboard?month=2026-12").json()["recurring_expenses_paise"] == 0
-
