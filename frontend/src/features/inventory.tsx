@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AlertCircle, Download, RotateCcw, Trash2, Upload } from "lucide-react";
+import { AlertCircle, RotateCcw, Trash2 } from "lucide-react";
 import {
   useInfiniteQuery,
   useMutation,
@@ -21,16 +21,9 @@ type Item = {
   version: number;
   archived_at?: string | null;
   age_days?: number | null;
+  sale_date?: string | null;
 };
 type Page = { items: Item[]; next_cursor: string | null; has_more: boolean };
-type ImportError = { row: number; message: string };
-type ImportPreview = {
-  rows: Record<string, string>[];
-  errors: ImportError[];
-  warnings: ImportError[];
-  total_rows: number;
-  ready: boolean;
-};
 type HistoryEntry = {
   event_type: string;
   event_date: string;
@@ -62,24 +55,15 @@ function Age({ days }: { days?: number | null }) {
   const tone = days >= 90 ? "age-chip-danger" : days >= 60 ? "age-chip-warning" : "age-chip-neutral";
   return <span className={`age-chip ${tone}`}>{days}d old</span>;
 }
-function downloadImportTemplate() {
-  const csv =
-    "item_code,purchase_date,purchase_price_paise,status,sold_date\nABC-001,2026-11-20,12500,IN_STOCK,\n";
-  const url = URL.createObjectURL(
-    new Blob([csv], { type: "text/csv;charset=utf-8" }),
-  );
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = "inventory-import-template.csv";
-  link.click();
-  URL.revokeObjectURL(url);
-}
 
 export function InventoryPage({ online }: { online: boolean }) {
   const [code, setCode] = useState("");
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("IN_STOCK");
+  const [soldFrom, setSoldFrom] = useState("");
+  const [soldTo, setSoldTo] = useState("");
+  const [saleDate, setSaleDate] = useState("");
   const [date, setDate] = useState(indiaBusinessDate);
   const [price, setPrice] = useState("");
   const [selected, setSelected] = useState<Item | null>(null);
@@ -89,10 +73,6 @@ export function InventoryPage({ online }: { online: boolean }) {
   const [archiveConfirm, setArchiveConfirm] = useState(false);
   const [action, setAction] = useState<"reverse" | null>(null);
   const [reason, setReason] = useState("");
-  const [file, setFile] = useState<File | null>(null);
-  const [importOpen, setImportOpen] = useState(false);
-  const [preview, setPreview] = useState<ImportPreview | null>(null);
-  const [previewBusy, setPreviewBusy] = useState(false);
   const loadMoreRef = useRef<HTMLDivElement>(null);
   const codeRef = useRef<HTMLInputElement>(null);
   const priceRef = useRef<HTMLInputElement>(null);
@@ -102,11 +82,11 @@ export function InventoryPage({ online }: { online: boolean }) {
     return () => window.clearTimeout(t);
   }, [searchInput]);
   const inventory = useInfiniteQuery({
-    queryKey: ["inventory", search, status],
+    queryKey: ["inventory", search, status, soldFrom, soldTo],
     initialPageParam: "",
     queryFn: ({ pageParam, signal }) =>
       api<Page>(
-        `/api/v1/inventory?limit=25${status === "ARCHIVED" ? "&archived=true" : ""}${status && status !== "ARCHIVED" ? `&status=${status}` : ""}${search ? `&search=${encodeURIComponent(search)}` : ""}${pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : ""}`,
+        `/api/v1/inventory?limit=25${status === "ARCHIVED" ? "&archived=true" : ""}${status && status !== "ARCHIVED" ? `&status=${status}` : ""}${search ? `&search=${encodeURIComponent(search)}` : ""}${status === "SOLD" && soldFrom ? `&sold_from=${soldFrom}` : ""}${status === "SOLD" && soldTo ? `&sold_to=${soldTo}` : ""}${pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : ""}`,
         { signal },
       ),
     getNextPageParam: (p) => (p.has_more ? p.next_cursor : undefined),
@@ -209,6 +189,10 @@ export function InventoryPage({ online }: { online: boolean }) {
       toast.success("Item marked sold");
     },
   });
+  const correctSale = useMutation({
+    mutationFn: () => api(`/api/v1/inventory/${editing!.id}/correct-sale-date`, { method: "POST", body: JSON.stringify({ sold_date: saleDate, expected_version: editing!.version }) }),
+    onSuccess: () => { setEditing(null); setCorrectionConfirm(false); qc.invalidateQueries({queryKey:["inventory"]}); qc.invalidateQueries({queryKey:["dashboard"]}); toast.success("Sale date corrected"); },
+  });
   const change = useMutation({
     mutationFn: () =>
       api(`/api/v1/inventory/${selected!.id}/reverse-sale`, {
@@ -228,38 +212,6 @@ export function InventoryPage({ online }: { online: boolean }) {
       toast.success("Sale reversed; correct daily sales separately if needed");
     },
   });
-  const previewImport = async () => {
-    if (!file) return;
-    setPreviewBusy(true);
-    try {
-      const body = new FormData();
-      body.append("file", file);
-      setPreview(
-        await api<ImportPreview>("/api/v1/inventory/import/preview", {
-          method: "POST",
-          body,
-        }),
-      );
-      setImportOpen(false);
-    } catch (error) {
-      toast.error((error as Error).message);
-    } finally {
-      setPreviewBusy(false);
-    }
-  };
-  const commitImport = useMutation({
-    mutationFn: () =>
-      api("/api/v1/inventory/import/commit", {
-        method: "POST",
-        body: JSON.stringify({ filename: file?.name, rows: preview?.rows }),
-      }),
-    onSuccess: () => {
-      setPreview(null);
-      setFile(null);
-      qc.invalidateQueries({ queryKey: ["inventory"] });
-      toast.success("Import committed");
-    },
-  });
   const openEdit = (item: Item) => {
     setEditing(item);
     setHistoryOpen(Boolean(item.archived_at));
@@ -268,6 +220,7 @@ export function InventoryPage({ online }: { online: boolean }) {
     setCode(item.item_code);
     setDate(item.purchase_date);
     setPrice(Math.round(item.purchase_price_paise / 100).toString());
+    setSaleDate(item.sale_date || "");
   };
   return (
     <>
@@ -352,22 +305,10 @@ export function InventoryPage({ online }: { online: boolean }) {
             <option value="ARCHIVED">Archived</option>
           </select>
         </label>
-        {status !== "ARCHIVED" && <button
-          className="secondary toolbar-action"
-          type="button"
-          disabled={!online}
-          onClick={() => setImportOpen(true)}
-        >
-          <Upload size={16} />
-          Import
-        </button>}
-        {status !== "ARCHIVED" && <a
-          className="secondary toolbar-action"
-          href={`/api/v1/inventory/export${status ? `?status=${status}` : ""}`}
-        >
-          <Download size={16} />
-          Export
-        </a>}
+        {status === "SOLD" && <>
+          <label>Sold from<input type="date" value={soldFrom} onChange={e => setSoldFrom(e.target.value)} /></label>
+          <label>To<input type="date" value={soldTo} onChange={e => setSoldTo(e.target.value)} /></label>
+        </>}
       </div>
       <section className="card inventory-list">
         <div className="section-heading">
@@ -395,7 +336,7 @@ export function InventoryPage({ online }: { online: boolean }) {
               <div>
                 <strong>{item.item_code}</strong>
                 <small>
-                  {item.purchase_date} · {formatINR(item.purchase_price_paise)}
+                  Purchase {item.purchase_date} · {formatINR(item.purchase_price_paise)}{item.sale_date ? ` · Sold ${item.sale_date}` : ""}
                 </small>
                 <Age days={item.age_days} />
               </div>
@@ -426,104 +367,6 @@ export function InventoryPage({ online }: { online: boolean }) {
       </section>
       </div>
       </div>
-      {importOpen && (
-        <Modal title="Import inventory CSV" onClose={() => setImportOpen(false)}>
-          <div className="form">
-            <div className="import-help">
-              <p className="muted">Select a CSV file to import.</p>
-              <button
-                className="secondary template-download"
-                type="button"
-                onClick={downloadImportTemplate}
-              >
-                <Download size={16} />
-                Download template
-              </button>
-            </div>
-            <label className="file-picker secondary">
-              <Upload size={16} />
-              Browse
-              <input
-                type="file"
-                accept=".csv,text/csv"
-                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-              />
-            </label>
-            <span className="muted">{file?.name || "No file selected"}</span>
-            <div className="dialog-actions">
-              <button
-                className="primary"
-                type="button"
-                disabled={!file || previewBusy || !online}
-                onClick={previewImport}
-              >
-                {previewBusy ? "Loading preview..." : "Preview"}
-              </button>
-            </div>
-          </div>
-        </Modal>
-      )}
-      {preview && (
-        <Modal title="Import preview" onClose={() => setPreview(null)}>
-          <div className="form">
-            <div className="import-summary">
-              <strong>{file?.name || "inventory.csv"}</strong>
-              <span className="muted">
-                {preview.total_rows} rows found ·{" "}
-                {preview.rows.length - preview.errors.length} valid ·{" "}
-                {preview.errors.length} error
-                {preview.errors.length === 1 ? "" : "s"}
-              </span>
-            </div>
-            <div className="import-preview-list">
-              {preview.rows.map((row, index) => {
-                const error = preview.errors.find(
-                  (item) => item.row === index + 2,
-                );
-                return (
-                  <div
-                    className={`import-preview-row ${error ? "has-error" : ""}`}
-                    key={`${row.item_code || "row"}-${index}`}
-                  >
-                    <span>Row {index + 2}</span>
-                    <strong>{row.item_code || "-"}</strong>
-                    <span>{row.purchase_date || "-"}</span>
-                    <span>
-                      {row.purchase_price_paise
-                        ? formatINR(Number(row.purchase_price_paise))
-                        : "-"}
-                    </span>
-                    <span>{error?.message || "Valid"}</span>
-                  </div>
-                );
-              })}
-            </div>
-            {preview.errors.length > 0 && (
-              <p className="error" role="alert">
-                Fix the CSV errors before importing.
-              </p>
-            )}
-            {preview.warnings.length > 0 && (
-              <p className="warning-panel">
-                {preview.warnings.length} warning
-                {preview.warnings.length === 1 ? "" : "s"} found.
-              </p>
-            )}
-            <div className="dialog-actions">
-              <button
-                className="primary"
-                type="button"
-                disabled={!preview.ready || commitImport.isPending || !online}
-                onClick={() => commitImport.mutate()}
-              >
-                {commitImport.isPending
-                  ? "Importing..."
-                  : `Import ${preview.rows.length} valid row${preview.rows.length === 1 ? "" : "s"}`}
-              </button>
-            </div>
-          </div>
-        </Modal>
-      )}
       {editing && (
         <Modal
           title={historyOpen ? "Purchase history" : "Edit inventory"}
@@ -583,6 +426,7 @@ export function InventoryPage({ online }: { online: boolean }) {
               <label>Purchase date<input type="date" value={date} onChange={(e) => setDate(e.target.value)} required /></label>
               <label>Item code<input value={code} onChange={(e) => setCode(e.target.value.replace(/\s/g, ""))} required /></label>
               <label>Purchase price<input type="text" inputMode="numeric" pattern="[0-9]*" value={price} onChange={(e) => setPrice(e.target.value.replace(/[^0-9]/g, ""))} required /></label>
+              {editing.current_status === "SOLD" && <label>Sale date<input type="date" value={saleDate} onChange={(e) => setSaleDate(e.target.value)} required /></label>}
               {correctionConfirm && <p className="warning-panel" role="status"><AlertCircle size={16} /><span><strong>Historical correction</strong><br />This may affect an earlier report. The original purchase record will be preserved.</span></p>}
               {archiveConfirm && <p className="warning-panel" role="alert"><strong>Archive this entry?</strong><br />It will leave active inventory and reports, while its history remains preserved.</p>}
               {update.error && <p className="error" role="alert">{(update.error as Error).message}</p>}
@@ -590,7 +434,7 @@ export function InventoryPage({ online }: { online: boolean }) {
               <div className="dialog-actions">
                 <button className="secondary" type="button" onClick={() => setHistoryOpen(true)} disabled={!online}>History</button>
                 {editing.current_status !== "SOLD" && (!archiveConfirm ? <button className="danger inventory-delete" type="button" onClick={() => setArchiveConfirm(true)} disabled={!online || archive.isPending}><Trash2 size={16} />Archive</button> : <button className="danger" type="button" onClick={() => archive.mutate()} disabled={!online || archive.isPending}>{archive.isPending ? "Archiving..." : "Confirm archive"}</button>)}
-                <button className="primary" type="submit" disabled={!online || update.isPending || archiveConfirm}>{update.isPending ? "Saving..." : correctionConfirm ? "Confirm correction" : "Save changes"}</button>
+                {editing.current_status === "SOLD" && saleDate !== (editing.sale_date || "") ? <button className="primary" type="button" disabled={!online || correctSale.isPending} onClick={() => { if (!correctionConfirm) { setCorrectionConfirm(true); return; } correctSale.mutate(); }}>{correctSale.isPending ? "Saving..." : correctionConfirm ? "Confirm correction" : "Save sale date"}</button> : <button className="primary" type="submit" disabled={!online || update.isPending || archiveConfirm}>{update.isPending ? "Saving..." : correctionConfirm ? "Confirm correction" : "Save changes"}</button>}
               </div>
             </form>
           )}

@@ -299,7 +299,7 @@ test("uses a 2x2 inventory toolbar on mobile", async ({ page }) => {
   await expect(toolbar).toHaveCSS("grid-template-columns", "174px 174px");
   await expect(toolbar.locator(".search-field")).toHaveCSS("grid-column", "auto");
   await expect(toolbar.locator("label")).toHaveCount(2);
-  await expect(toolbar.locator("button, a")).toHaveCount(2);
+  await expect(toolbar.locator("button, a")).toHaveCount(0);
   await expect(toolbar).toHaveCSS("grid-auto-flow", "row");
   await expectNoHorizontalOverflow(page);
 });

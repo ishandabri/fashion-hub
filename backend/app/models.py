@@ -19,6 +19,7 @@ class EventType(StrEnum):
     SOLD = "SOLD"
     SALE_REVERSED = "SALE_REVERSED"
     CORRECTION = "CORRECTION"
+    SALE_DATE_CORRECTION = "SALE_DATE_CORRECTION"
 
 
 class User(Base):
@@ -158,15 +159,3 @@ class AuditLog(Base):
     new_values_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     user_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
-
-
-class ImportBatch(Base):
-    __tablename__ = "import_batches"
-    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    filename: Mapped[str] = mapped_column(String(255))
-    total_rows: Mapped[int] = mapped_column(Integer, default=0)
-    committed_rows: Mapped[int] = mapped_column(Integer, default=0)
-    status: Mapped[str] = mapped_column(String(30), default="PREVIEW")
-    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
-    completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-

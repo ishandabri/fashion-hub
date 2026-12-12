@@ -14,9 +14,9 @@ The primary user is a nontechnical shop owner using one secure shared shop login
 
 1. **Dashboard** — current-month P&L, trends, comparisons, and inventory ageing.
 2. **Entries** — Sales and Expenses tabs.
-3. **Inventory** — item-level stock, sale-reversal events, ageing, and import.
+3. **Inventory** — item-level stock, sale-date corrections, sale-reversal events, and ageing.
 
-Secondary settings, import/export, profile, and administration may use dialogs, drawers, or secondary routes.
+Secondary settings, profile, and administration may use dialogs, drawers, or secondary routes.
 
 ### Daily sales
 
@@ -28,7 +28,7 @@ Record each expense when it occurs with date, description, and amount on an accr
 
 ### Inventory
 
-Every physical item has a unique item code containing no whitespace, purchase date, and purchase cost. Item codes are case-insensitive: whitespace is removed before validation, storage, uniqueness checks, search, and import so speech-to-text or pasted spaces cannot create a different code. Do not add notes, quantity, selling price, product metadata, or categories in v1.
+Every physical item has a unique item code containing no whitespace, purchase date, and purchase cost. Item codes are case-insensitive: whitespace is removed before validation, storage, uniqueness checks, and search so speech-to-text or pasted spaces cannot create a different code. Do not add notes, quantity, selling price, product metadata, or categories in v1.
 
 During normalization migration, legacy collisions are repaired without merging records: the earliest-created item keeps the normalized base code and later items receive deterministic `-2`, `-3`, and higher suffixes. Item IDs, events, purchase revisions, and prices remain unchanged, and each rename is audited.
 
@@ -36,11 +36,11 @@ Statuses are `IN_STOCK` and `SOLD`, backed by an immutable event history. Invent
 
 Mark sold validates that the item is in stock, sale date is not before purchase or in the future, and no duplicate sale event exists. The single Reverse sale action requires a reason, validates chronology, restores stock, reverses COGS in the reversal month, and preserves the original sale event. Daily sales are never changed automatically; any revenue correction is entered separately in Daily Sales.
 
-Support CSV import with validation, duplicate detection, preview, row errors, transactional commit, optional status and sold date, and an explicit warning when historical records are incomplete.
+New inventory is entered manually.
 
 Inventory purchase date and cost corrections require explicit confirmation. The original purchase values remain immutable in purchase revision history, and confirmed corrections intentionally restate affected historical reports. Existing items receive a baseline revision from their current stored values during migration. The existing inventory edit dialog provides a read-only History view.
 
-Inventory entries can be archived from the existing edit dialog. Archival removes the item from active inventory, exports, and reports while preserving the item, event history, purchase revisions, and audit record. Sales and expenses use the same single-modal edit workflow; destructive confirmations remain inline rather than opening a second confirmation modal.
+Inventory entries can be archived from the existing edit dialog. Archival removes the item from active inventory and reports while preserving the item, event history, purchase revisions, and audit record. Sales and expenses use the same single-modal edit workflow; destructive confirmations remain inline rather than opening a second confirmation modal.
 
 Manual inventory entry is optimized for repeated batch entry using the existing fields: item-code Next moves to purchase price, and price Done/Enter submits the item. The purchase date remains after save while code and price clear and focus returns to item code. Manual purchase prices are positive whole rupees only; paise remain an internal integer-paise representation.
 
@@ -87,11 +87,11 @@ Infrastructure: Docker, Docker Compose, ARM64-compatible images, one API contain
 
 ## Data model
 
-Use UUID-backed tables for `users`, `daily_sales`, `inventory_items`, inventory events, manually entered expenses, audit logs, and import batches. Expenses have no category field or category table. Recurring-expense tables and APIs are removed; no recurring-expense data is part of the product. Enforce foreign keys, WAL mode, busy timeout, indexes, transactional writes, normalized case-insensitive item codes, versioning, and complete audit history. Store UTC timestamps and separate ISO business dates.
+Use UUID-backed tables for `users`, `daily_sales`, `inventory_items`, inventory events, manually entered expenses, and audit logs. Expenses have no category field or category table. Recurring-expense tables and APIs are removed; no recurring-expense data is part of the product. Enforce foreign keys, WAL mode, busy timeout, indexes, transactional writes, normalized case-insensitive item codes, versioning, and complete audit history. Store UTC timestamps and separate ISO business dates.
 
 ## API surface
 
-Prefix REST endpoints with `/api/v1`. Include secure auth endpoints, CRUD for sales and manually entered expenses, inventory CRUD and event actions, report endpoints, CSV import preview/commit, and inventory/P&L export. Do not expose recurring-expense endpoints. Use Pydantic schemas, pagination, filtering, sorting, structured errors, status codes, backend validation, and optimistic concurrency.
+Prefix REST endpoints with `/api/v1`. Include secure auth endpoints, CRUD for sales and manually entered expenses, inventory CRUD and event actions, and report endpoints. Do not expose recurring-expense or inventory/P&L export endpoints. Use Pydantic schemas, pagination, filtering, sorting, structured errors, status codes, backend validation, and optimistic concurrency.
 
 ## Security
 
@@ -109,7 +109,7 @@ Use vite-plugin-pwa with Store Manager / Store naming, standalone display, theme
 
 Provide backend and frontend Dockerfiles, `docker-compose.yml`, `.env.example`, `.dockerignore`, and README instructions. Target Raspberry Pi 4 ARM64, nonroot containers where practical, restart policies, health checks, structured logs, persistent storage, LAN access, and secure remote access through an existing VPN or tunnel.
 
-SQLite is the system of record. Implement safe daily online backups, retain 30 days, store outside the active database directory, support NAS/external storage, log outcomes, verify integrity, document restore, test restoration, and provide a manual backup/export option.
+SQLite is the system of record. Implement safe daily online backups, retain 30 days, store outside the active database directory, support NAS/external storage, log outcomes, verify integrity, document restore, and test restoration.
 
 ## Testing and acceptance
 

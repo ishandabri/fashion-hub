@@ -18,16 +18,16 @@ The shop login persists for one year per device unless the owner logs out or the
 - Desktop: compact sidebar or top navigation.
 - Use icon plus label, visible active state, safe-area padding, and minimum 44px touch targets.
 - Keep content clear of the fixed mobile navigation.
-- Settings, import/export, profile, and administration belong in secondary routes, dialogs, drawers, or a settings menu.
+- Settings, profile, and administration belong in secondary routes, dialogs, drawers, or a settings menu.
 
 ## Core flows
 
 - Daily sales: date and total amount; default to today in Asia/Kolkata; one record per date; edit existing dates instead of duplicating.
 - Inventory: rapid three-field item entry; preserve the last purchase date after save; never repeat purchase price automatically. Item codes contain no whitespace and are case-insensitive; remove whitespace from speech or pasted input before validation. Use the keyboard loop `item code → Next → whole-rupee price → Done/Enter`; save without requiring the user to tap the Add item button, then clear code and price and focus item code again.
 - Inventory search: place an item-code search field at the top of the page, search as typed with a short debounce, show anywhere-in-code matches from the server (including suffixes such as the last four digits), and append additional records automatically as the user scrolls. Use loading, empty, no-match, and error states.
-- Inventory toolbar: keep Search, Status, Import, and Export together in one desktop row. Import opens a file-selection dialog with Browse; Preview validates the CSV and shows row-level results before any commit.
+- Inventory toolbar: keep Search and Status together in one desktop row. When Sold is selected, show optional inclusive Sold from and To date fields; clear them when leaving Sold.
 - Mark sold: confirm item details and sale date; validate chronology; never create revenue automatically.
-- Edit inventory: keep the existing modal and add a History action. History replaces the modal body and returns to the draft. Changing purchase date or cost requires a compact inline confirmation warning because it can restate an earlier report; the original record remains visible in History. Archive is confirmed inline and preserves the item history.
+- Edit inventory: keep the existing modal and add a History action. History replaces the modal body and returns to the draft. Changing purchase date, cost, or the current sale date requires a compact inline confirmation warning because it can restate an earlier report; the original record remains visible in History. Archive is confirmed inline and preserves the item history.
 - Edit sales and expenses: use one focused edit modal. Delete confirmations stay inside that modal instead of opening a second dialog.
 - Entry History: Sales and expenses show field-level audit changes in a read-only History view. Archived entries are available through an Archived filter and open directly in read-only History.
 - Reverse sale: use one confirmed action for sold items, require a reason, restore the item to stock, update COGS for the reversal date, and explain that Daily Sales revenue must be corrected separately when applicable.
@@ -64,5 +64,5 @@ Every data-driven view needs loading, empty, error, success, and provisional-dat
 
 Modal dialogs use the top-right X as their only dismissal control; never add a redundant footer Cancel button. Keep meaningful actions such as Save, Delete, Retry, and Back to edit visible. Inventory History is read-only purchase history only and has no notes field.
 
-Inventory View offers Active and Archived. Archived items open directly in read-only History; Restore is confirmed inline and returns the item to active inventory, exports, and reports.
+Inventory View offers Active and Archived. Archived items open directly in read-only History; Restore is confirmed inline and returns the item to active inventory and reports.
 Inventory uses one Status selector with In stock, All, Sold, and Archived options. Sold records cannot be archived.

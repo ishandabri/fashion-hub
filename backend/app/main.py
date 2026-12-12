@@ -1,8 +1,6 @@
 from contextlib import asynccontextmanager
 import base64
 import calendar
-import csv
-import io
 import json
 import logging
 from datetime import date, timedelta
@@ -10,17 +8,16 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import UUID
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, UploadFile, status
-from fastapi.responses import StreamingResponse
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import case, delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from .config import get_settings
 from .business_time import business_month, business_today, month_start
 from .db import SessionLocal, get_db
-from .models import AuditLog, DailySale, EventType, ImportBatch, InventoryEvent, InventoryItem, InventoryPurchaseRevision, InventoryStatus, LoginAttempt, OtherExpense, SessionRecord, User, PushSubscription
+from .models import AuditLog, DailySale, EventType, InventoryEvent, InventoryItem, InventoryPurchaseRevision, InventoryStatus, LoginAttempt, OtherExpense, SessionRecord, User, PushSubscription
 from .schemas import (
     DashboardResponse,
     ClientEvent,
@@ -39,16 +36,12 @@ from .schemas import (
     OtherExpenseResponse,
     AuditHistoryResponse,
     SellRequest,
+    SaleDateCorrectionRequest,
     UserResponse,
     PushSubscriptionCreate,
 )
 from .security import clear_session, create_session, current_session, current_user, hash_password, verify_password, require_csrf
 
-
-def _safe_csv_cell(value: object) -> object:
-    if isinstance(value, str) and value.startswith(("=", "+", "-", "@")):
-        return f"'{value}"
-    return value
 
 settings = get_settings()
 client_event_logger = logging.getLogger("fashion_hub.client_events")
@@ -328,17 +321,49 @@ def list_inventory(
     status_filter: str | None = Query(default=None, alias="status"),
     archived: bool = Query(default=False),
     search: str | None = None,
+    sold_from: date | None = None,
+    sold_to: date | None = None,
     cursor: str | None = None,
     limit: int = Query(default=25, ge=1, le=25),
     db: Session = Depends(get_db),
     _user: User = Depends(current_user),
 ):
+    if sold_from and sold_to and sold_from > sold_to:
+        raise HTTPException(status_code=422, detail="sold_from cannot be after sold_to")
     query = select(InventoryItem).where(InventoryItem.archived_at.is_not(None) if archived else InventoryItem.archived_at.is_(None)).order_by(InventoryItem.purchase_date.desc(), InventoryItem.id.desc())
     if status_filter:
         query = query.where(InventoryItem.current_status == status_filter)
+    if sold_from or sold_to:
+        if status_filter != InventoryStatus.SOLD:
+            raise HTTPException(status_code=422, detail="Sold date filters require status=SOLD")
     normalized_search = normalize_item_code(search).casefold() if search and search.strip() else ""
     if normalized_search:
         query = query.where(InventoryItem.item_code_normalized.contains(normalized_search, autoescape=True))
+    if status_filter == InventoryStatus.SOLD:
+        all_items = list(db.scalars(query).all())
+        decorated = []
+        for candidate in all_items:
+            sale = db.scalar(select(InventoryEvent).where(InventoryEvent.inventory_item_id == candidate.id, InventoryEvent.event_type == EventType.SOLD).order_by(InventoryEvent.created_at.desc()))
+            correction = db.scalar(select(InventoryEvent).where(InventoryEvent.reference_event_id == sale.id, InventoryEvent.event_type == EventType.SALE_DATE_CORRECTION).order_by(InventoryEvent.created_at.desc())) if sale else None
+            effective = correction.event_date if correction else (sale.event_date if sale else candidate.purchase_date)
+            if sold_from and effective < sold_from or sold_to and effective > sold_to:
+                continue
+            decorated.append((effective, candidate.id, candidate, sale, correction))
+        decorated.sort(key=lambda row: (row[0], row[1]), reverse=True)
+        if cursor:
+            try:
+                decoded = json.loads(base64.urlsafe_b64decode(cursor.encode()).decode())
+                cursor_date = date.fromisoformat(decoded["sale_date"]); cursor_id = UUID(decoded["id"])
+            except (ValueError, KeyError, TypeError, json.JSONDecodeError):
+                raise HTTPException(status_code=400, detail="Invalid inventory cursor")
+            decorated = [row for row in decorated if row[0] < cursor_date or (row[0] == cursor_date and row[1] < cursor_id)]
+        has_more = len(decorated) > limit
+        page = decorated[:limit]
+        next_cursor = None
+        if has_more and page:
+            next_cursor = base64.urlsafe_b64encode(json.dumps({"sale_date": page[-1][0].isoformat(), "id": str(page[-1][1])}).encode()).decode()
+        result = [{**item.__dict__, "sale_date": effective, "age_days": None} for effective, _, item, _, _ in page]
+        return InventoryPage(items=result, next_cursor=next_cursor, has_more=has_more)
     if cursor:
         try:
             decoded = json.loads(base64.urlsafe_b64decode(cursor.encode()).decode())
@@ -357,7 +382,12 @@ def list_inventory(
     if has_more and items:
         last = items[-1]
         next_cursor = base64.urlsafe_b64encode(json.dumps({"purchase_date": last.purchase_date.isoformat(), "id": str(last.id)}).encode()).decode()
-    return InventoryPage(items=[{**item.__dict__, "age_days": (business_today() - item.purchase_date).days if item.current_status == InventoryStatus.IN_STOCK else None} for item in items], next_cursor=next_cursor, has_more=has_more)
+    result = []
+    for item in items:
+        sale = db.scalar(select(InventoryEvent).where(InventoryEvent.inventory_item_id == item.id, InventoryEvent.event_type == EventType.SOLD).order_by(InventoryEvent.created_at.desc()))
+        correction = db.scalar(select(InventoryEvent).where(InventoryEvent.reference_event_id == sale.id, InventoryEvent.event_type == EventType.SALE_DATE_CORRECTION).order_by(InventoryEvent.created_at.desc())) if sale else None
+        result.append({**item.__dict__, "sale_date": correction.event_date if correction else (sale.event_date if sale else None), "age_days": (business_today() - item.purchase_date).days if item.current_status == InventoryStatus.IN_STOCK else None})
+    return InventoryPage(items=result, next_cursor=next_cursor, has_more=has_more)
 
 
 @app.post("/api/v1/inventory", response_model=InventoryResponse, status_code=201)
@@ -503,8 +533,37 @@ def inventory_history(item_id: UUID, db: Session = Depends(get_db), _user: User 
             "previous_purchase_date": previous.purchase_date if previous else None,
             "previous_purchase_price_paise": previous.purchase_price_paise if previous else None,
         })
+    events = list(db.scalars(select(InventoryEvent).where(InventoryEvent.inventory_item_id == item.id).order_by(InventoryEvent.created_at, InventoryEvent.id)).all())
+    for event in events:
+        if event.event_type == EventType.PURCHASED:
+            continue
+        entries.append({"event_type": event.event_type, "event_date": event.event_date, "recorded_at": event.created_at, "previous_sale_date": None, "sale_date": None, "reason": event.reason})
+        if event.event_type == EventType.SALE_DATE_CORRECTION:
+            entries[-1].update(json.loads(event.reason or "{}"))
     entries.sort(key=lambda entry: (entry["event_date"], entry["recorded_at"]))
     return {"item_id": item.id, "entries": entries}
+
+
+@app.post("/api/v1/inventory/{item_id}/correct-sale-date", response_model=InventoryResponse)
+def correct_sale_date(item_id: UUID, payload: SaleDateCorrectionRequest, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    item = require_active_item(item_id, db)
+    if item.version != payload.expected_version:
+        raise HTTPException(status_code=409, detail="Inventory item changed elsewhere")
+    if item.current_status != InventoryStatus.SOLD:
+        raise HTTPException(status_code=409, detail="Only the current sale can be corrected")
+    events = list(db.scalars(select(InventoryEvent).where(InventoryEvent.inventory_item_id == item.id).order_by(InventoryEvent.created_at, InventoryEvent.id)).all())
+    sale = next((e for e in reversed(events) if e.event_type == EventType.SOLD), None)
+    if not sale:
+        raise HTTPException(status_code=409, detail="Current sale not found")
+    previous_reversal = next((e for e in reversed(events) if e.event_type == EventType.SALE_REVERSED and e.created_at > sale.created_at), None)
+    if payload.sold_date < item.purchase_date or payload.sold_date > business_today() or (previous_reversal and payload.sold_date < previous_reversal.event_date):
+        raise HTTPException(status_code=422, detail="Sale date must be between purchase date, prior reversal, and today")
+    if payload.sold_date == sale.event_date:
+        raise HTTPException(status_code=422, detail="Choose a different sale date")
+    item.events.append(InventoryEvent(event_type=EventType.SALE_DATE_CORRECTION, event_date=payload.sold_date, reference_event_id=sale.id, reason=json.dumps({"previous_sale_date": sale.event_date.isoformat(), "sale_date": payload.sold_date.isoformat()})))
+    item.version += 1
+    db.add(AuditLog(entity_type="inventory_item", entity_id=str(item.id), action="SALE_DATE_CORRECTION", old_values_json=json.dumps({"sale_date": sale.event_date.isoformat()}), new_values_json=json.dumps({"sale_date": payload.sold_date.isoformat()}), user_id=user.id))
+    db.commit(); db.refresh(item); return item
 
 
 @app.post("/api/v1/inventory/{item_id}/reverse-sale", response_model=InventoryResponse)
@@ -515,7 +574,9 @@ def reverse_sale(item_id: UUID, payload: ReverseSaleRequest, db: Session = Depen
     if item.current_status != InventoryStatus.SOLD:
         raise HTTPException(status_code=409, detail="Only sold items can have a sale reversed")
     sale = db.scalar(select(InventoryEvent).where(InventoryEvent.inventory_item_id == item.id, InventoryEvent.event_type == EventType.SOLD).order_by(InventoryEvent.event_date.desc(), InventoryEvent.created_at.desc()))
-    if not sale or payload.reversal_date < sale.event_date or payload.reversal_date > business_today():
+    correction = db.scalar(select(InventoryEvent).where(InventoryEvent.reference_event_id == sale.id, InventoryEvent.event_type == EventType.SALE_DATE_CORRECTION).order_by(InventoryEvent.created_at.desc())) if sale else None
+    effective_sale_date = correction.event_date if correction else (sale.event_date if sale else None)
+    if not sale or payload.reversal_date < effective_sale_date or payload.reversal_date > business_today():
         raise HTTPException(status_code=422, detail="Reversal date must be between sale date and today")
     item.current_status = InventoryStatus.IN_STOCK
     item.version += 1
@@ -523,102 +584,6 @@ def reverse_sale(item_id: UUID, payload: ReverseSaleRequest, db: Session = Depen
     db.commit()
     db.refresh(item)
     return item
-
-
-@app.get("/api/v1/inventory/{item_id}/export")
-def export_inventory_item(item_id: UUID, db: Session = Depends(get_db), _user: User = Depends(current_user)):
-    item = get_item(item_id, db)
-    if item.archived_at is not None:
-        raise HTTPException(status_code=404, detail="Inventory item not found")
-    rows = [["item_code", "purchase_date", "purchase_price_paise", "status"], [_safe_csv_cell(item.item_code), item.purchase_date.isoformat(), item.purchase_price_paise, item.current_status]]
-    output = io.StringIO(); csv.writer(output).writerows(rows)
-    return StreamingResponse(iter([output.getvalue()]), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="inventory-{item.item_code}.csv"'})
-
-
-@app.get("/api/v1/inventory/export")
-def export_inventory(status_filter: str | None = Query(default=None, alias="status"), db: Session = Depends(get_db), _user: User = Depends(current_user)):
-    query = select(InventoryItem).where(InventoryItem.archived_at.is_(None)).order_by(InventoryItem.purchase_date.desc())
-    if status_filter:
-        query = query.where(InventoryItem.current_status == status_filter)
-    rows = [["item_code", "purchase_date", "purchase_price_paise", "status"]]
-    rows.extend([_safe_csv_cell(item.item_code), item.purchase_date.isoformat(), item.purchase_price_paise, item.current_status] for item in db.scalars(query).all())
-    output = io.StringIO(); csv.writer(output).writerows(rows)
-    return StreamingResponse(iter([output.getvalue()]), media_type="text/csv", headers={"Content-Disposition": 'attachment; filename="inventory.csv"'})
-
-
-@app.post("/api/v1/inventory/import/preview", response_model=dict)
-def preview_inventory_import(file: UploadFile, db: Session = Depends(get_db), _user: User = Depends(current_user)):
-    if not file.filename or not file.filename.lower().endswith(".csv"):
-        raise HTTPException(status_code=422, detail="Upload a CSV file")
-    try:
-        rows = list(csv.DictReader(io.StringIO(file.file.read().decode("utf-8-sig"))))
-    except (UnicodeDecodeError, csv.Error) as error:
-        raise HTTPException(status_code=422, detail=f"Invalid CSV: {error}") from error
-    existing = {code for code, in db.execute(select(InventoryItem.item_code_normalized)).all()}
-    seen: set[str] = set(); errors: list[dict] = []; warnings: list[dict] = []
-    for index, row in enumerate(rows, start=2):
-        try:
-            validate_import_row(row, existing, seen)
-        except ValueError as error:
-            errors.append({"row": index, "message": str(error)})
-    return {"rows": rows, "errors": errors, "warnings": warnings, "total_rows": len(rows), "ready": not errors}
-
-
-def validate_import_row(row: dict, existing: set[str], seen: set[str]) -> tuple[str, date, int, str, date | None]:
-    code = normalize_item_code(str(row.get("item_code") or ""))
-    normalized = code.casefold()
-    if not normalized:
-        raise ValueError("item_code is required")
-    if normalized in existing or normalized in seen:
-        raise ValueError("Duplicate item code")
-    try:
-        purchase_date = date.fromisoformat(str(row.get("purchase_date") or ""))
-        price = int(str(row.get("purchase_price_paise") or ""))
-    except (ValueError, TypeError):
-        raise ValueError("Valid purchase_date and integer purchase_price_paise are required") from None
-    if price <= 0 or purchase_date > business_today():
-        raise ValueError("Purchase date cannot be in the future and price must be positive")
-    status_value = str(row.get("status") or "IN_STOCK")
-    if status_value not in {InventoryStatus.IN_STOCK, InventoryStatus.SOLD}:
-        raise ValueError("status must be IN_STOCK or SOLD")
-    sold_date = None
-    if status_value == InventoryStatus.SOLD:
-        if not row.get("sold_date"):
-            raise ValueError("Sold item requires sold_date")
-        try:
-            sold_date = date.fromisoformat(str(row["sold_date"]))
-        except (ValueError, TypeError):
-            raise ValueError("Sold item requires a valid sold_date") from None
-        if sold_date < purchase_date or sold_date > business_today():
-            raise ValueError("sold_date must be between purchase_date and today")
-    seen.add(normalized)
-    return code, purchase_date, price, status_value, sold_date
-
-
-@app.post("/api/v1/inventory/import/commit")
-def commit_inventory_import(payload: dict, db: Session = Depends(get_db), user: User = Depends(current_user)):
-    rows = payload.get("rows") or []
-    if not isinstance(rows, list) or len(rows) > 10000:
-        raise HTTPException(status_code=422, detail="Invalid import rows")
-    batch = ImportBatch(filename=str(payload.get("filename") or "inventory.csv"), total_rows=len(rows), status="COMMITTING")
-    db.add(batch); db.flush()
-    existing = {code for code, in db.execute(select(InventoryItem.item_code_normalized)).all()}
-    try:
-        for row in rows:
-            code, purchase_date, price, status_value, sold_date = validate_import_row(row, existing, set())
-            normalized = code.casefold()
-            item = InventoryItem(item_code=code, item_code_normalized=normalized, purchase_date=purchase_date, purchase_price_paise=price)
-            item.events.append(InventoryEvent(event_type=EventType.PURCHASED, event_date=purchase_date, reason="CSV import"))
-            item.purchase_revisions.append(InventoryPurchaseRevision(revision_number=1, purchase_date=purchase_date, purchase_price_paise=price, reason="CSV import", created_by=user.id))
-            if status_value == InventoryStatus.SOLD:
-                item.current_status = InventoryStatus.SOLD
-                item.events.append(InventoryEvent(event_type=EventType.SOLD, event_date=sold_date, reason="CSV import"))
-            db.add(item); existing.add(normalized)
-        batch.committed_rows = len(rows); batch.status = "COMMITTED"; db.commit()
-    except (ValueError, KeyError, TypeError) as error:
-        db.rollback()
-        raise HTTPException(status_code=422, detail=f"Import rolled back: {error}") from error
-    return {"batch_id": str(batch.id), "committed_rows": batch.committed_rows, "status": batch.status}
 
 
 @app.get("/api/v1/reports/dashboard", response_model=DashboardResponse)
@@ -630,6 +595,9 @@ def dashboard(month: str = Query(pattern=r"^\d{4}-\d{2}$"), db: Session = Depend
     latest_revision = select(InventoryPurchaseRevision.inventory_item_id, func.max(InventoryPurchaseRevision.revision_number).label("revision_number")).group_by(InventoryPurchaseRevision.inventory_item_id).subquery("latest_purchase_revision")
     basis = select(InventoryPurchaseRevision).join(latest_revision, (latest_revision.c.inventory_item_id == InventoryPurchaseRevision.inventory_item_id) & (latest_revision.c.revision_number == InventoryPurchaseRevision.revision_number)).join(InventoryItem, InventoryItem.id == InventoryPurchaseRevision.inventory_item_id).where(InventoryItem.archived_at.is_(None)).subquery("purchase_basis")
     purchases = db.scalar(select(func.coalesce(func.sum(basis.c.purchase_price_paise), 0)).where(basis.c.purchase_date >= start, basis.c.purchase_date < next_start)) or 0
+    correction = aliased(InventoryEvent)
+    correction_date = select(func.max(correction.event_date)).where(correction.event_type == EventType.SALE_DATE_CORRECTION, correction.reference_event_id == InventoryEvent.id).correlate(InventoryEvent).scalar_subquery()
+    effective_event_date = case((InventoryEvent.event_type == EventType.SOLD, func.coalesce(correction_date, InventoryEvent.event_date)), else_=InventoryEvent.event_date)
     cogs = db.scalar(
         select(func.coalesce(func.sum(case(
             (InventoryEvent.event_type == EventType.SOLD, basis.c.purchase_price_paise),
@@ -638,9 +606,9 @@ def dashboard(month: str = Query(pattern=r"^\d{4}-\d{2}$"), db: Session = Depend
         )), 0))
         .select_from(InventoryEvent)
         .join(basis, basis.c.inventory_item_id == InventoryEvent.inventory_item_id)
-        .where(InventoryEvent.event_date >= start, InventoryEvent.event_date < next_start)
+        .where(effective_event_date >= start, effective_event_date < next_start)
     ) or 0
-    effective_event_date = case((InventoryEvent.event_type == EventType.PURCHASED, basis.c.purchase_date), else_=InventoryEvent.event_date)
+    effective_event_date = case((InventoryEvent.event_type == EventType.PURCHASED, basis.c.purchase_date), (InventoryEvent.event_type == EventType.SOLD, func.coalesce(correction_date, InventoryEvent.event_date)), else_=InventoryEvent.event_date)
     ranked_events = (
         select(
             InventoryEvent.inventory_item_id.label("item_id"),
@@ -688,7 +656,7 @@ def dashboard(month: str = Query(pattern=r"^\d{4}-\d{2}$"), db: Session = Depend
         while month_number <= 0: year -= 1; month_number += 12
         m_start = date(year, month_number, 1); m_next = date(year + (month_number == 12), 1 if month_number == 12 else month_number + 1, 1)
         m_sales = db.scalar(select(func.coalesce(func.sum(DailySale.amount_paise), 0)).where(DailySale.deleted_at.is_(None), DailySale.sale_date >= m_start, DailySale.sale_date < m_next)) or 0
-        m_cogs = db.scalar(select(func.coalesce(func.sum(case((InventoryEvent.event_type == EventType.SOLD, basis.c.purchase_price_paise), (InventoryEvent.event_type == EventType.SALE_REVERSED, -basis.c.purchase_price_paise), else_=0)), 0)).select_from(InventoryEvent).join(basis, basis.c.inventory_item_id == InventoryEvent.inventory_item_id).where(InventoryEvent.event_date >= m_start, InventoryEvent.event_date < m_next)) or 0
+        m_cogs = db.scalar(select(func.coalesce(func.sum(case((InventoryEvent.event_type == EventType.SOLD, basis.c.purchase_price_paise), (InventoryEvent.event_type == EventType.SALE_REVERSED, -basis.c.purchase_price_paise), else_=0)), 0)).select_from(InventoryEvent).join(basis, basis.c.inventory_item_id == InventoryEvent.inventory_item_id).where(effective_event_date >= m_start, effective_event_date < m_next)) or 0
         m_other = db.scalar(select(func.coalesce(func.sum(OtherExpense.amount_paise), 0)).where(OtherExpense.deleted_at.is_(None), OtherExpense.expense_date >= m_start, OtherExpense.expense_date < m_next)) or 0
         trend.append({"month": m_start.strftime("%Y-%m"), "sales_paise": int(m_sales), "gross_profit_paise": int(m_sales - m_cogs), "net_operating_profit_paise": int(m_sales - m_cogs - m_other)})
     previous = trend[-2] if len(trend) > 1 else None

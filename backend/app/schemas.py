@@ -114,13 +114,16 @@ class InventoryPage(BaseModel):
 
 
 class InventoryHistoryEntry(BaseModel):
-    event_type: Literal["PURCHASED", "SOLD", "SALE_REVERSED", "CORRECTION"]
+    event_type: Literal["PURCHASED", "SOLD", "SALE_REVERSED", "CORRECTION", "SALE_DATE_CORRECTION"]
     event_date: date
     recorded_at: datetime
     purchase_date: date | None = None
     purchase_price_paise: int | None = None
     previous_purchase_date: date | None = None
     previous_purchase_price_paise: int | None = None
+    previous_sale_date: date | None = None
+    sale_date: date | None = None
+    reason: str | None = None
 
 
 class InventoryHistoryResponse(BaseModel):
@@ -145,6 +148,10 @@ class ReverseSaleRequest(BaseModel):
         if not reason:
             raise ValueError("Reason is required")
         return reason
+
+class SaleDateCorrectionRequest(BaseModel):
+    sold_date: date
+    expected_version: int = Field(ge=1)
 
 
 class DashboardResponse(BaseModel):

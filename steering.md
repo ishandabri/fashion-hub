@@ -12,7 +12,7 @@ This document records project-wide decisions. Update it when a decision changes.
 | Icons | shadcn-compatible icons only; no alternate icon library |
 | Theme | Minimal light theme using a neutral shadcn palette and one restrained accent |
 | Financial precision | Store money as integer paise; use exact calculations throughout |
-| Inventory codes | Codes contain no whitespace and are case-insensitive; remove all whitespace before storage, uniqueness checks, import, and anywhere-match search to accommodate speech input and suffix lookups |
+| Inventory codes | Codes contain no whitespace and are case-insensitive; remove all whitespace before storage, uniqueness checks, and anywhere-match search to accommodate speech input and suffix lookups |
 | Inventory code migration | Legacy normalized-code collisions keep the earliest-created item as the base code; later records receive deterministic numeric suffixes and an audit entry, never merge or delete history |
 | Rapid inventory entry | Existing fields support code Next → whole-rupee price Done/Enter → save; retain date, clear code/price, and refocus code after success |
 | Business timezone | Asia/Kolkata dates; UTC timestamps |
@@ -37,7 +37,7 @@ This document records project-wide decisions. Update it when a decision changes.
 | Edit modal workflow | Inventory, sales, and expenses use one focused edit modal. Historical, archive, and delete confirmations stay inline; no stacked confirmation modal is opened |
 | Entry history | Sales and expense edit modals expose field-level audit History and Archived filters. Archived entries are read-only History views |
 | Modal dismissal | The top-right X is the only modal dismissal control; do not add redundant Cancel buttons. Back to edit is allowed only as in-modal navigation. |
-| Inventory restore | Archived inventory is read-only; inline restore preserves history and reactivates exports and reports |
+| Inventory restore | Archived inventory is read-only; inline restore preserves history and reactivates reports |
 | Inventory archival safety | Archived is a Status filter; only in-stock inventory can be archived, while sold entries remain active for financial history |
 | Reminders | Opt-in web push via the top-bar bell; all enabled devices receive a 21:00 non-Sunday missing-sales reminder and an always-sent 20:00 last-Monday monthly-expense reminder. Pi catch-up is idempotent after downtime. |
 

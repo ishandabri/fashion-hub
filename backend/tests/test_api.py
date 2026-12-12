@@ -49,14 +49,10 @@ def test_login_attempt_cleanup_removes_expired_rows():
         assert db.query(LoginAttempt).filter_by(key="expired:127.0.0.1").count() == 0
 
 
-def test_inventory_export_neutralizes_formula_cells():
+def test_inventory_export_route_removed():
     with TestClient(app) as client:
         login(client)
-        item = client.post("/api/v1/inventory", json={"item_code": "=HYPERLINK(\"https://attacker.example\")", "purchase_date": "2026-11-10", "purchase_price_paise": 10000})
-        assert item.status_code == 201
-        export = client.get("/api/v1/inventory/export")
-        assert export.status_code == 200
-        assert "'=HYPERLINK(" in export.text
+        assert client.get("/api/v1/inventory/export").status_code in {404, 405}
 
 
 def test_daily_sales_duplicate_and_negative_validation():
@@ -292,24 +288,11 @@ def test_inventory_search_and_cursor_pagination():
         assert {item["item_code"] for item in second.json()["items"]} == {f"ABC-{index:03d}" for index in range(27)} - {item["item_code"] for item in first_page["items"]}
 
 
-def test_inventory_import_preview_and_commit_share_validation():
+def test_inventory_import_routes_removed():
     with TestClient(app) as client:
         login(client)
-        decimal_csv = b"item_code,purchase_date,purchase_price_paise,status,sold_date\nDECIMAL-001,2026-11-01,125.5,IN_STOCK,\n"
-        preview = client.post("/api/v1/inventory/import/preview", files={"file": ("inventory.csv", decimal_csv, "text/csv")})
-        assert preview.status_code == 200
-        assert preview.json()["ready"] is False
-        assert "integer purchase_price_paise" in preview.json()["errors"][0]["message"]
-        commit = client.post("/api/v1/inventory/import/commit", json={"filename": "inventory.csv", "rows": [{"item_code": "DECIMAL-001", "purchase_date": "2026-11-01", "purchase_price_paise": "125.5", "status": "IN_STOCK", "sold_date": ""}]})
-        assert commit.status_code == 422
-        assert client.get("/api/v1/inventory").json()["items"] == []
-
-        valid_csv = b"item_code,purchase_date,purchase_price_paise,status,sold_date\nVALID-001,2026-11-01,12500,IN_STOCK,\n"
-        valid_preview = client.post("/api/v1/inventory/import/preview", files={"file": ("inventory.csv", valid_csv, "text/csv")})
-        assert valid_preview.json()["ready"] is True
-        valid_commit = client.post("/api/v1/inventory/import/commit", json={"filename": "inventory.csv", "rows": valid_preview.json()["rows"]})
-        assert valid_commit.status_code == 200
-        assert valid_commit.json()["committed_rows"] == 1
+        assert client.post("/api/v1/inventory/import/preview").status_code == 404
+        assert client.post("/api/v1/inventory/import/commit", json={}).status_code == 404
 
 
 def test_expenses_and_dashboard_include_manual_expense_totals():
