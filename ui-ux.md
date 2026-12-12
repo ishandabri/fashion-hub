@@ -46,12 +46,12 @@ The shop login persists for one year per device unless the owner logs out or the
 
 ## PWA behavior
 
-The top bar places a bell beside connection status. It requests notification permission and toggles push for the current device; supported/denied states are explained inline. Reminder taps open Entries on the relevant tab.
+The top bar includes a notification bell. It requests notification permission and toggles push for the current device; supported/denied states are explained inline. Reminder taps open Entries on the relevant tab.
 
 - Installable manifest with Store Manager / Store naming, standalone display, theme and background colors, 192px, 512px, and maskable icons.
 - Cache static application assets where appropriate.
 - Do not cache authenticated financial API responses for offline use.
-- Show connection status and a friendly offline screen; disable writes offline and never claim a save succeeded.
+- Show a text-only offline warning; disable writes offline and never claim a save succeeded.
 - Retry reads when connectivity returns.
 
 On each page load or installed-PWA launch, and once when a suspended installed PWA returns to the foreground, check for a new service-worker release and automatically reload when one is ready. Do not poll periodically or require the shop owner to clear site data. Keep release details out of the primary UI; provide them only through the authenticated, unlinked diagnostics route.

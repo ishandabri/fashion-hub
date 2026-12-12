@@ -20,8 +20,6 @@ import {
   LayoutDashboard,
   LogOut,
   Package,
-  Wifi,
-  WifiOff,
 } from "lucide-react";
 import { Toaster, toast } from "sonner";
 import { api } from "./lib/api";
@@ -52,24 +50,6 @@ function useConnection() {
     };
   }, []);
   return online;
-}
-function ConnectionStatus({ online }: { online: boolean }) {
-  return (
-    <div
-      className={`connection ${online ? "connected" : "disconnected"}`}
-      role="status"
-      aria-live="polite"
-      aria-label={online ? "Online" : "Offline — writes disabled"}
-      title={online ? "Online" : "Offline — writes disabled"}
-    >
-      {online ? (
-        <Wifi size={14} aria-hidden="true" />
-      ) : (
-        <WifiOff size={14} aria-hidden="true" />
-      )}
-      <span>{online ? "Online" : "Offline — writes disabled"}</span>
-    </div>
-  );
 }
 function BellControl() {
   const [state, setState] = useState<"off" | "on" | "unsupported" | "denied">("off");
@@ -241,7 +221,6 @@ function Layout({ children }: { children: React.ReactNode }) {
           <strong>Fashion Hub</strong>
         </div>
         <div className="topbar-actions">
-          <ConnectionStatus online={online} />
           <BellControl />
           <button className="ghost signout-button" aria-label="Sign out" title="Sign out" onClick={() => setConfirm(true)}>
             <LogOut size={16} />
@@ -251,7 +230,6 @@ function Layout({ children }: { children: React.ReactNode }) {
       </header>
       {!online && (
         <div className="offline-banner" role="alert">
-          <WifiOff size={16} />
           You are offline. Financial writes are disabled until the connection
           returns.
         </div>
