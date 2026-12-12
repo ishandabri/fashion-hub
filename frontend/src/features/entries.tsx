@@ -8,7 +8,7 @@ import { indiaBusinessDate } from "../lib/business-date";
 import { BusyButton, EmptyState, ErrorState, Modal, Page, SkeletonBlock } from "../components/app-ui";
 
 type Sale = { id: string; sale_date: string; amount_paise: number; version?: number; deleted_at?: string | null };
-type Expense = { id: string; expense_date: string; category: string; description: string; amount_paise: number; version: number; deleted_at?: string | null };
+type Expense = { id: string; expense_date: string; description: string; amount_paise: number; version: number; deleted_at?: string | null };
 type HistoryEntry = { action: string; recorded_at: string; old_values: Record<string, unknown>; new_values: Record<string, unknown> };
 type HistoryResponse = { entity_id: string; entries: HistoryEntry[] };
 
@@ -26,7 +26,6 @@ export function Entries({ online }: { online: boolean }) {
   const [date, setDate] = useState(indiaBusinessDate);
   const [salesMonth, setSalesMonth] = useState(indiaBusinessDate().slice(0, 7));
   const [amount, setAmount] = useState("");
-  const [category, setCategory] = useState("Miscellaneous");
   const [description, setDescription] = useState("");
   const [editSale, setEditSale] = useState<Sale | null>(null);
   const [editExpense, setEditExpense] = useState<Expense | null>(null);
@@ -45,7 +44,7 @@ export function Entries({ online }: { online: boolean }) {
   const save = useMutation({
     mutationFn: ({ entryTab, entryDate }: { entryTab: "sales" | "expenses"; entryDate: string }) => entryTab === "sales"
       ? api("/api/v1/sales", { method: "POST", body: JSON.stringify({ sale_date: entryDate, amount_paise: toPaise(amount) }) })
-      : api("/api/v1/expenses", { method: "POST", body: JSON.stringify({ expense_date: entryDate, category, description, amount_paise: toPaise(amount) }) }),
+      : api("/api/v1/expenses", { method: "POST", body: JSON.stringify({ expense_date: entryDate, description, amount_paise: toPaise(amount) }) }),
     onSuccess: (_data, variables) => { if (variables.entryTab === "sales") setSalesMonth(variables.entryDate.slice(0, 7)); setAmount(""); setDescription(""); queryClient.invalidateQueries(); toast.success("Saved"); },
   });
   const updateSale = useMutation({
@@ -57,7 +56,7 @@ export function Entries({ online }: { online: boolean }) {
     onSuccess: () => { setEditSale(null); setConfirmDeleteSale(false); queryClient.invalidateQueries(); toast.success("Sales record deleted"); },
   });
   const updateExpense = useMutation({
-    mutationFn: () => api(`/api/v1/expenses/${editExpense!.id}`, { method: "PATCH", body: JSON.stringify({ expense_date: date, category, description, amount_paise: toPaise(amount), expected_version: editExpense!.version }) }),
+    mutationFn: () => api(`/api/v1/expenses/${editExpense!.id}`, { method: "PATCH", body: JSON.stringify({ expense_date: date, description, amount_paise: toPaise(amount), expected_version: editExpense!.version }) }),
     onSuccess: () => { setEditExpense(null); setExpenseHistoryOpen(false); queryClient.invalidateQueries(); toast.success("Expense updated"); },
   });
   const deleteExpense = useMutation({
@@ -66,7 +65,7 @@ export function Entries({ online }: { online: boolean }) {
   });
   const submit = (event: FormEvent) => { event.preventDefault(); if (!online) return toast.error("You are offline"); save.mutate({ entryTab: tab, entryDate: date }); };
   const openSale = (sale: Sale) => { setEditSale(sale); setSaleHistoryOpen(Boolean(sale.deleted_at)); setConfirmDeleteSale(false); setAmount(String(Math.round(sale.amount_paise / 100))); };
-  const openExpense = (expense: Expense) => { setEditExpense(expense); setExpenseHistoryOpen(Boolean(expense.deleted_at)); setConfirmDeleteExpense(false); setDate(expense.expense_date); setCategory(expense.category); setDescription(expense.description); setAmount(String(Math.round(expense.amount_paise / 100))); };
+  const openExpense = (expense: Expense) => { setEditExpense(expense); setExpenseHistoryOpen(Boolean(expense.deleted_at)); setConfirmDeleteExpense(false); setDate(expense.expense_date); setDescription(expense.description); setAmount(String(Math.round(expense.amount_paise / 100))); };
 
   return <Page title="Entries">
     <div className="tabs" role="tablist">
@@ -76,7 +75,7 @@ export function Entries({ online }: { online: boolean }) {
     <form className="card form entries-entry" onSubmit={submit}>
       <h2>{tab === "sales" ? "Record daily sales" : "Record expense"}</h2>
       <label>Date<input type="date" value={date} onChange={(event) => setDate(event.target.value)} required /></label>
-      {tab === "expenses" && <><label>Category<input value={category} onChange={(event) => setCategory(event.target.value)} required /></label><label>Description<input value={description} onChange={(event) => setDescription(event.target.value)} required /></label></>}
+      {tab === "expenses" && <><label>Description<input value={description} onChange={(event) => setDescription(event.target.value)} required /></label></>}
       <label>{tab === "sales" ? "Total sales amount" : "Amount"}<input inputMode="numeric" placeholder="0" value={amount} onChange={(event) => setAmount(event.target.value)} required /></label>
       {save.error && <p className="error" role="alert"><AlertCircle size={16} />{(save.error as Error).message}</p>}
       <BusyButton className="primary" type="submit" busy={save.isPending} disabled={!online}>Save {tab === "sales" ? "sales" : "expense"}</BusyButton>
@@ -89,12 +88,12 @@ export function Entries({ online }: { online: boolean }) {
     </div>
     <section className="card"><h2>{tab === "sales" ? `Sales for ${salesMonth}` : "Expenses"}</h2>
       {tab === "sales" && (sales.isLoading ? <SkeletonBlock /> : sales.error ? <ErrorState message="Could not load sales." onRetry={() => sales.refetch()} /> : sales.data?.length ? sales.data.map((item) => <button className="list-row list-button" key={item.id} onClick={() => openSale(item)}><span>{item.sale_date}</span><strong>{formatINR(item.amount_paise)}</strong></button>) : <EmptyState text="No sales recorded for this month." />)}
-      {tab === "expenses" && (expenses.isLoading ? <SkeletonBlock /> : expenses.error ? <ErrorState message="Could not load expenses." onRetry={() => expenses.refetch()} /> : expenses.data?.length ? expenses.data.map((item) => <button className="list-row list-button" key={item.id} onClick={() => openExpense(item)}><div><strong>{item.description}</strong><small>{item.expense_date} - {item.category}</small></div><strong>{formatINR(item.amount_paise)}</strong></button>) : <EmptyState text="No expenses recorded." />)}
+      {tab === "expenses" && (expenses.isLoading ? <SkeletonBlock /> : expenses.error ? <ErrorState message="Could not load expenses." onRetry={() => expenses.refetch()} /> : expenses.data?.length ? expenses.data.map((item) => <button className="list-row list-button" key={item.id} onClick={() => openExpense(item)}><div><strong>{item.description}</strong><small>{item.expense_date}</small></div><strong>{formatINR(item.amount_paise)}</strong></button>) : <EmptyState text="No expenses recorded." />)}
     </section>
     </div>
     </div>
     {editExpense && <Modal title={expenseHistoryOpen ? "History" : "Edit expense"} description={editExpense.description} onClose={() => { setEditExpense(null); setExpenseHistoryOpen(false); }}>
-      {expenseHistoryOpen ? <div className="history-view">{!editExpense.deleted_at && <button className="ghost history-back" type="button" onClick={() => setExpenseHistoryOpen(false)}>‹ Edit expense</button>}<HistoryView {...expenseHistory} /></div> : <form className="form" onSubmit={(event) => { event.preventDefault(); if (online) updateExpense.mutate(); }}><label>Date<input type="date" value={date} onChange={(event) => setDate(event.target.value)} required /></label><label>Category<input value={category} onChange={(event) => setCategory(event.target.value)} required /></label><label>Description<input value={description} onChange={(event) => setDescription(event.target.value)} required /></label><label>Amount<input inputMode="numeric" value={amount} onChange={(event) => setAmount(event.target.value)} required /></label>{updateExpense.error && <p className="error" role="alert">{(updateExpense.error as Error).message}</p>}<div className="dialog-actions entries-dialog-actions"><button className="secondary" type="button" onClick={() => setExpenseHistoryOpen(true)} disabled={!online}>History</button>{confirmDeleteExpense ? <button className="danger" type="button" onClick={() => deleteExpense.mutate()} disabled={!online || deleteExpense.isPending}>Confirm delete</button> : <button className="danger" type="button" onClick={() => setConfirmDeleteExpense(true)} disabled={!online}>Delete</button>}<BusyButton className="primary" type="submit" busy={updateExpense.isPending} disabled={!online}>Save changes</BusyButton></div></form>}
+      {expenseHistoryOpen ? <div className="history-view">{!editExpense.deleted_at && <button className="ghost history-back" type="button" onClick={() => setExpenseHistoryOpen(false)}>‹ Edit expense</button>}<HistoryView {...expenseHistory} /></div> : <form className="form" onSubmit={(event) => { event.preventDefault(); if (online) updateExpense.mutate(); }}><label>Date<input type="date" value={date} onChange={(event) => setDate(event.target.value)} required /></label><label>Description<input value={description} onChange={(event) => setDescription(event.target.value)} required /></label><label>Amount<input inputMode="numeric" value={amount} onChange={(event) => setAmount(event.target.value)} required /></label>{updateExpense.error && <p className="error" role="alert">{(updateExpense.error as Error).message}</p>}<div className="dialog-actions entries-dialog-actions"><button className="secondary" type="button" onClick={() => setExpenseHistoryOpen(true)} disabled={!online}>History</button>{confirmDeleteExpense ? <button className="danger" type="button" onClick={() => deleteExpense.mutate()} disabled={!online || deleteExpense.isPending}>Confirm delete</button> : <button className="danger" type="button" onClick={() => setConfirmDeleteExpense(true)} disabled={!online}>Delete</button>}<BusyButton className="primary" type="submit" busy={updateExpense.isPending} disabled={!online}>Save changes</BusyButton></div></form>}
     </Modal>}
     {editSale && <Modal title={saleHistoryOpen ? "History" : "Edit daily sales"} description={`Sales recorded for ${editSale.sale_date}.`} onClose={() => { setEditSale(null); setSaleHistoryOpen(false); }}>
       {saleHistoryOpen ? <div className="history-view">{!editSale.deleted_at && <button className="ghost history-back" type="button" onClick={() => setSaleHistoryOpen(false)}>‹ Edit sale</button>}<HistoryView {...saleHistory} /></div> : <form className="form" onSubmit={(event) => { event.preventDefault(); if (online) updateSale.mutate(); }}><label>Date<input type="date" value={editSale.sale_date} onChange={(event) => setEditSale({ ...editSale, sale_date: event.target.value })} required /></label><label>Total sales amount<input inputMode="numeric" value={amount} onChange={(event) => setAmount(event.target.value)} required /></label>{updateSale.error && <p className="error" role="alert">{(updateSale.error as Error).message}</p>}<div className="dialog-actions entries-dialog-actions"><button className="secondary" type="button" onClick={() => setSaleHistoryOpen(true)} disabled={!online}>History</button>{confirmDeleteSale ? <button className="danger" type="button" onClick={() => deleteSale.mutate()} disabled={!online || deleteSale.isPending}>Confirm delete</button> : <button className="danger" type="button" onClick={() => setConfirmDeleteSale(true)} disabled={!online}>Delete</button>}<BusyButton className="primary" type="submit" busy={updateSale.isPending} disabled={!online}>Save changes</BusyButton></div></form>}

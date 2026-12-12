@@ -31,7 +31,7 @@ This document records project-wide decisions. Update it when a decision changes.
 | Documentation | Keep PRD, UX, design, steering, and agent guidance current as the app evolves |
 | Dashboard hierarchy | Right-aligned month control in the title row; minimal summary with Sales and Operating profit cards, one inventory-ageing visual using 0–90, 91–180, 181–270, and 271+ day buckets, the 12-month chart, and expandable detailed reports; no unsold-item KPI or ageing attention panel |
 | Dashboard currency display | Dashboard amounts at or below ₹1,000 show whole rupees; amounts above ₹1,000 show two decimals with Indian K/L/Cr units, while chart axes remain compact |
-| Expense entry | Entries has only Sales and Expenses tabs; every expense is entered manually. Recurring expenses are removed from the product and API. |
+| Expense entry | Entries has only Sales and Expenses tabs; every expense is entered manually with date, description, and amount. Expense categories and recurring expenses are removed from the product and API. |
 | Inventory corrections | Purchase date/cost corrections require confirmation, append immutable purchase revisions, restate affected reports, and are viewed through History in the existing edit dialog |
 | Inventory sale reversal | Inventory has one Reverse sale action with a required reason; it restores stock and reverses COGS in the reversal month. Daily sales revenue remains a separate manual correction. |
 | Edit modal workflow | Inventory, sales, and expenses use one focused edit modal. Historical, archive, and delete confirmations stay inline; no stacked confirmation modal is opened |

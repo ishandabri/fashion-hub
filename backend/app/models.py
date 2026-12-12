@@ -117,19 +117,10 @@ class InventoryEvent(Base):
     item: Mapped[InventoryItem] = relationship(back_populates="events", foreign_keys=[inventory_item_id])
 
 
-class ExpenseCategory(Base):
-    __tablename__ = "expense_categories"
-    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    name: Mapped[str] = mapped_column(String(100), unique=True)
-    is_active: Mapped[bool] = mapped_column(default=True)
-
-
 class OtherExpense(Base):
     __tablename__ = "other_expenses"
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     expense_date: Mapped[date] = mapped_column(Date, index=True)
-    category: Mapped[str] = mapped_column(String(100), default="Miscellaneous")
-    category_id: Mapped[UUID | None] = mapped_column(ForeignKey("expense_categories.id"), nullable=True)
     description: Mapped[str] = mapped_column(String(255))
     amount_paise: Mapped[int] = mapped_column(Integer)
     version: Mapped[int] = mapped_column(Integer, default=1)

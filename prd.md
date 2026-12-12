@@ -24,7 +24,7 @@ One total revenue amount per date. Fields: date and amount. Allow explicit zero-
 
 ### Expenses
 
-Record each expense when it occurs with date, category, description, and amount on an accrual basis. There are no recurring-expense rules in the app; the shop owner enters every expense manually. Support custom categories, monthly/category filters, edit, delete with confirmation, and monthly totals.
+Record each expense when it occurs with date, description, and amount on an accrual basis. There are no recurring-expense rules or expense categories in the app; the shop owner enters every expense manually. Support edit, delete with confirmation, and monthly totals.
 
 ### Inventory
 
@@ -87,7 +87,7 @@ Infrastructure: Docker, Docker Compose, ARM64-compatible images, one API contain
 
 ## Data model
 
-Use UUID-backed tables for `users`, `daily_sales`, `inventory_items`, inventory events, manually entered expenses, expense categories, audit logs, and import batches. Recurring-expense tables and APIs are removed; no recurring-expense data is part of the product. Enforce foreign keys, WAL mode, busy timeout, indexes, transactional writes, normalized case-insensitive item codes, versioning, and complete audit history. Store UTC timestamps and separate ISO business dates.
+Use UUID-backed tables for `users`, `daily_sales`, `inventory_items`, inventory events, manually entered expenses, audit logs, and import batches. Expenses have no category field or category table. Recurring-expense tables and APIs are removed; no recurring-expense data is part of the product. Enforce foreign keys, WAL mode, busy timeout, indexes, transactional writes, normalized case-insensitive item codes, versioning, and complete audit history. Store UTC timestamps and separate ISO business dates.
 
 ## API surface
 

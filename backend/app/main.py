@@ -288,7 +288,7 @@ def update_other_expense(expense_id: UUID, payload: OtherExpenseUpdate, db: Sess
     if not expense: raise HTTPException(status_code=404, detail="Expense not found")
     if expense.deleted_at is not None: raise HTTPException(status_code=409, detail="Deleted expenses cannot be edited")
     if payload.expected_version != expense.version: raise HTTPException(status_code=409, detail="Expense changed elsewhere")
-    old = {"expense_date": expense.expense_date.isoformat(), "category": expense.category, "description": expense.description, "amount_paise": expense.amount_paise}
+    old = {"expense_date": expense.expense_date.isoformat(), "description": expense.description, "amount_paise": expense.amount_paise}
     for key, value in payload.model_dump(exclude={"expected_version"}).items(): setattr(expense, key, value)
     expense.version += 1
     db.add(AuditLog(entity_type="other_expense", entity_id=str(expense.id), action="UPDATE", old_values_json=json.dumps(old), new_values_json=json.dumps(payload.model_dump(exclude={"expected_version": True}, mode="json")), user_id=user.id))
@@ -681,8 +681,6 @@ def dashboard(month: str = Query(pattern=r"^\d{4}-\d{2}$"), db: Session = Depend
         days = max(0, (month_end - purchase_date).days)
         key = "0_90" if days <= 90 else "91_180" if days <= 180 else "181_270" if days <= 270 else "271_plus"
         ageing[key][0] += 1; ageing[key][1] += price
-    breakdown = db.execute(select(OtherExpense.category, func.sum(OtherExpense.amount_paise)).where(OtherExpense.deleted_at.is_(None), OtherExpense.expense_date >= start, OtherExpense.expense_date < next_start).group_by(OtherExpense.category)).all()
-    breakdown_map = {str(category): int(amount or 0) for category, amount in breakdown}
     trend = []
     cursor = start
     for offset in range(11, -1, -1):
@@ -696,5 +694,5 @@ def dashboard(month: str = Query(pattern=r"^\d{4}-\d{2}$"), db: Session = Depend
     previous = trend[-2] if len(trend) > 1 else None
     comparisons = {key: {"current_paise": int(value), "previous_paise": int(previous[key]) if previous else None, "change_paise": int(value - previous[key]) if previous else None} for key, value in (("sales_paise", sales), ("gross_profit_paise", gross), ("net_operating_profit_paise", net_operating_profit))}
     reconciliation_difference = closing - (opening_inventory + purchases - cogs)
-    return DashboardResponse(month=month, sales_paise=sales, purchases_paise=purchases, cogs_paise=cogs, gross_profit_paise=gross, gross_margin_percentage=(gross / sales * 100) if sales else None, other_expenses_paise=other_expenses, net_operating_profit_paise=net_operating_profit, operating_margin_percentage=(net_operating_profit / sales * 100) if sales else None, closing_inventory_paise=closing, unsold_item_count=unsold_count, provisional=month == business_month(), trend=trend, comparisons=comparisons, expense_breakdown=[{"category": category, "amount_paise": amount} for category, amount in breakdown_map.items()], ageing_buckets=[{"bucket": key, "item_count": values[0], "value_paise": values[1]} for key, values in ageing.items()], reconciliation={"opening_inventory_paise": opening_inventory, "purchases_paise": purchases, "cogs_paise": cogs, "closing_inventory_paise": closing, "difference_paise": reconciliation_difference, "warning": reconciliation_difference != 0})
+    return DashboardResponse(month=month, sales_paise=sales, purchases_paise=purchases, cogs_paise=cogs, gross_profit_paise=gross, gross_margin_percentage=(gross / sales * 100) if sales else None, other_expenses_paise=other_expenses, net_operating_profit_paise=net_operating_profit, operating_margin_percentage=(net_operating_profit / sales * 100) if sales else None, closing_inventory_paise=closing, unsold_item_count=unsold_count, provisional=month == business_month(), trend=trend, comparisons=comparisons, ageing_buckets=[{"bucket": key, "item_count": values[0], "value_paise": values[1]} for key, values in ageing.items()], reconciliation={"opening_inventory_paise": opening_inventory, "purchases_paise": purchases, "cogs_paise": cogs, "closing_inventory_paise": closing, "difference_paise": reconciliation_difference, "warning": reconciliation_difference != 0})
 

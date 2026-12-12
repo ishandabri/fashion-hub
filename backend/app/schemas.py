@@ -162,14 +162,12 @@ class DashboardResponse(BaseModel):
     provisional: bool
     trend: list[dict] = []
     comparisons: dict = {}
-    expense_breakdown: list[dict] = []
     ageing_buckets: list[dict] = []
     reconciliation: dict = {}
 
 
 class OtherExpenseCreate(BaseModel):
     expense_date: date
-    category: str = Field(default="Miscellaneous", min_length=1, max_length=100)
     description: str = Field(min_length=1, max_length=255)
     amount_paise: int = Field(ge=0, le=MAX_SAFE_PAISE)
 
