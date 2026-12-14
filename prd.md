@@ -36,6 +36,8 @@ Statuses are `IN_STOCK` and `SOLD`, backed by an immutable event history. Invent
 
 Mark sold validates that the item is in stock, sale date is not before purchase or in the future, and no duplicate sale event exists. The single Reverse sale action requires a reason, validates chronology, restores stock, reverses COGS in the reversal month, and preserves the original sale event. Daily sales are never changed automatically; any revenue correction is entered separately in Daily Sales.
 
+Sell and Reverse sale API requests require the item's current `expected_version`. Each action changes item state and appends its event atomically; stale or competing requests return HTTP 409 without adding an event. The legacy sale-date correction endpoint remains supported, requires `expected_version` and explicit `confirm_historical_correction: true`, and preserves the original sale event. Successful inventory action responses include the effective current `sale_date`. History APIs serialize recorded timestamps as UTC; history views display them in Asia/Kolkata, including timestamps read from legacy SQLite rows.
+
 New inventory is entered manually.
 
 Inventory purchase date, cost, and current sale-date corrections require explicit confirmation. The original purchase and sale values remain immutable in revision and event history, and confirmed corrections intentionally restate affected historical reports. Existing items receive a baseline revision from their current stored values during migration. The existing inventory edit dialog provides a read-only full History view.

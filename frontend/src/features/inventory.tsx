@@ -43,7 +43,7 @@ function formatRecordedAt(value?: string | null) {
   const parsed = new Date(value);
   return Number.isNaN(parsed.getTime())
     ? "Recorded time unavailable"
-    : parsed.toLocaleString();
+    : parsed.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
 }
 
 function formatHistoryDate(value: string) {

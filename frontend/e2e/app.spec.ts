@@ -270,10 +270,16 @@ test("opens inventory history without a blank modal", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.locator(".list-button").filter({ hasText: itemCode }).click();
+  const historyResponsePromise = page.waitForResponse((response) => response.url().includes("/history") && response.ok());
   await page.getByRole("button", { name: "History", exact: true }).click();
+  const historyResponse = await historyResponsePromise;
+  const history = await historyResponse.json();
+  const recordedAt = history.entries[0].recorded_at as string;
+  const expectedRecordedAt = new Date(recordedAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
 
   await expect(page.getByRole("heading", { name: "History" })).toBeVisible();
   await expect(page.getByText(/Purchased/)).toBeVisible();
+  await expect(page.locator(".history-event small").filter({ hasText: `Recorded ${expectedRecordedAt}` })).toBeVisible();
   await expect(page.getByRole("button", { name: "Cancel" })).toHaveCount(0);
   expect(errors).toEqual([]);
 });

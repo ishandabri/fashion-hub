@@ -33,6 +33,8 @@ This document records project-wide decisions. Update it when a decision changes.
 | Dashboard currency display | Dashboard amounts at or below ₹1,000 show whole rupees; amounts above ₹1,000 show two decimals with Indian K/L/Cr units, while chart axes remain compact |
 | Expense entry | Entries has only Sales and Expenses tabs; every expense is entered manually with date, description, and amount. Expense categories and recurring expenses are removed from the product and API. |
 | Inventory corrections | Purchase date/cost/sale-date corrections require confirmation, append immutable purchase/event history, restate affected reports, save together with other inventory edits, and are viewed through History in the existing edit dialog |
+| Inventory action concurrency | Sell and Reverse sale require `expected_version`; state changes and events commit atomically, and stale actions return HTTP 409 without history entries. Legacy sale-date corrections require explicit confirmation and a current version. |
+| History timestamps | APIs serialize recorded timestamps with an explicit UTC offset, including legacy SQLite values; inventory and entry history display Asia/Kolkata local time. |
 | Inventory sale reversal | Inventory has one Reverse sale action with a required reason; it restores stock and reverses COGS in the reversal month. Daily sales revenue remains a separate manual correction. |
 | Edit modal workflow | Inventory, sales, and expenses use one focused edit modal. Historical, archive, and delete confirmations stay inline; no stacked confirmation modal is opened |
 | Entry history | Sales and expense edit modals expose field-level audit History and Archived filters. Archived entries are read-only History views |

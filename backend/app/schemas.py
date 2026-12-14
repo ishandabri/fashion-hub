@@ -135,13 +135,13 @@ class InventoryHistoryResponse(BaseModel):
 
 class SellRequest(BaseModel):
     sold_date: date
-    expected_version: int | None = Field(default=None, ge=1)
+    expected_version: int = Field(ge=1)
 
 
 class ReverseSaleRequest(BaseModel):
     reversal_date: date
     reason: str = Field(min_length=1, max_length=500)
-    expected_version: int | None = Field(default=None, ge=1)
+    expected_version: int = Field(ge=1)
 
     @field_validator("reason")
     @classmethod
@@ -154,6 +154,7 @@ class ReverseSaleRequest(BaseModel):
 class SaleDateCorrectionRequest(BaseModel):
     sold_date: date
     expected_version: int = Field(ge=1)
+    confirm_historical_correction: bool = False
 
 
 class DashboardResponse(BaseModel):

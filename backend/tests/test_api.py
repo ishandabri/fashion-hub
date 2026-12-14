@@ -1,5 +1,7 @@
 from datetime import date, datetime, timedelta
+from concurrent.futures import ThreadPoolExecutor
 import sqlite3
+from threading import Barrier
 from uuid import UUID
 
 import pytest
@@ -94,12 +96,61 @@ def test_inventory_purchase_sale_reverse():
         item = purchase.json()
         assert item["item_code"] == "SHIRT-001"
         assert client.post("/api/v1/inventory", json={"item_code": "shirt-001", "purchase_date": "2026-11-02", "purchase_price_paise": 60000}).status_code == 409
-        assert client.post(f"/api/v1/inventory/{item['id']}/sell", json={"sold_date": "2026-11-10"}).status_code == 200
-        assert client.post(f"/api/v1/inventory/{item['id']}/sell", json={"sold_date": "2026-11-10"}).status_code == 409
-        assert client.post(f"/api/v1/inventory/{item['id']}/reverse-sale", json={"reversal_date": "2026-11-15", "reason": "   "}).status_code == 422
-        reversed_sale = client.post(f"/api/v1/inventory/{item['id']}/reverse-sale", json={"reversal_date": "2026-11-15", "reason": "Customer requested reversal"})
+        sold = client.post(f"/api/v1/inventory/{item['id']}/sell", json={"sold_date": "2026-11-10", "expected_version": item["version"]})
+        assert sold.status_code == 200
+        assert sold.json()["sale_date"] == "2026-11-10"
+        assert client.post(f"/api/v1/inventory/{item['id']}/sell", json={"sold_date": "2026-11-10", "expected_version": item["version"]}).status_code == 409
+        assert client.post(f"/api/v1/inventory/{item['id']}/reverse-sale", json={"reversal_date": "2026-11-15", "reason": "   ", "expected_version": sold.json()["version"]}).status_code == 422
+        reversed_sale = client.post(f"/api/v1/inventory/{item['id']}/reverse-sale", json={"reversal_date": "2026-11-15", "reason": "Customer requested reversal", "expected_version": sold.json()["version"]})
         assert reversed_sale.status_code == 200
         assert reversed_sale.json()["current_status"] == "IN_STOCK"
+
+
+def test_competing_sale_and_reverse_requests_are_atomic_and_preserve_history():
+    with TestClient(app) as first, TestClient(app) as second:
+        login(first)
+        login(second)
+        item = first.post("/api/v1/inventory", json={"item_code": "ATOMIC-001", "purchase_date": "2026-11-01", "purchase_price_paise": 50000}).json()
+        sale_payload = {"sold_date": "2026-11-10", "expected_version": item["version"]}
+        barrier = Barrier(2)
+        def submit_sale(client):
+            barrier.wait()
+            return client.post(f"/api/v1/inventory/{item['id']}/sell", json=sale_payload)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            responses = list(pool.map(submit_sale, (first, second)))
+        assert sorted(response.status_code for response in responses) == [200, 409]
+        history = first.get(f"/api/v1/inventory/{item['id']}/history").json()["entries"]
+        assert [entry["event_type"] for entry in history].count("SOLD") == 1
+        sold = next(response.json() for response in responses if response.status_code == 200)
+        reverse_payload = {"reversal_date": "2026-11-15", "reason": "Customer return", "expected_version": sold["version"]}
+        barrier = Barrier(2)
+        def submit_reverse(client):
+            barrier.wait()
+            return client.post(f"/api/v1/inventory/{item['id']}/reverse-sale", json=reverse_payload)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            reverse_responses = list(pool.map(submit_reverse, (first, second)))
+        assert sorted(response.status_code for response in reverse_responses) == [200, 409]
+        history = first.get(f"/api/v1/inventory/{item['id']}/history").json()["entries"]
+        assert [entry["event_type"] for entry in history].count("SOLD") == 1
+        assert [entry["event_type"] for entry in history].count("SALE_REVERSED") == 1
+
+
+def test_stale_sale_and_reversal_requests_do_not_append_events():
+    with TestClient(app) as client:
+        login(client)
+        item = client.post("/api/v1/inventory", json={"item_code": "STALE-ACTION-001", "purchase_date": "2026-11-01", "purchase_price_paise": 50000}).json()
+        assert client.post(f"/api/v1/inventory/{item['id']}/sell", json={"sold_date": "2026-11-10"}).status_code == 422
+        history_before = client.get(f"/api/v1/inventory/{item['id']}/history").json()["entries"]
+        stale_sale = client.post(f"/api/v1/inventory/{item['id']}/sell", json={"sold_date": "2026-11-10", "expected_version": item["version"] + 1})
+        assert stale_sale.status_code == 409
+        assert client.get(f"/api/v1/inventory/{item['id']}/history").json()["entries"] == history_before
+
+        sold = client.post(f"/api/v1/inventory/{item['id']}/sell", json={"sold_date": "2026-11-10", "expected_version": item["version"]}).json()
+        stale_reverse = client.post(f"/api/v1/inventory/{item['id']}/reverse-sale", json={"reversal_date": "2026-11-15", "reason": "Return", "expected_version": item["version"]})
+        assert stale_reverse.status_code == 409
+        history_after_sale = client.get(f"/api/v1/inventory/{item['id']}/history").json()["entries"]
+        assert [entry["event_type"] for entry in history_after_sale].count("SALE_REVERSED") == 0
+        assert client.post(f"/api/v1/inventory/{item['id']}/reverse-sale", json={"reversal_date": "2026-11-15", "reason": "Return", "expected_version": sold["version"]}).status_code == 200
 
 
 def test_inventory_rejects_zero_purchase_price():
@@ -113,9 +164,9 @@ def test_inventory_date_rules():
     with TestClient(app) as client:
         login(client)
         item = client.post("/api/v1/inventory", json={"item_code": "DATE-001", "purchase_date": "2026-11-10", "purchase_price_paise": 10000}).json()
-        assert client.post(f"/api/v1/inventory/{item['id']}/sell", json={"sold_date": "2026-11-01"}).status_code == 422
+        assert client.post(f"/api/v1/inventory/{item['id']}/sell", json={"sold_date": "2026-11-01", "expected_version": item["version"]}).status_code == 422
         future = (date.today() + timedelta(days=1)).isoformat()
-        assert client.post(f"/api/v1/inventory/{item['id']}/sell", json={"sold_date": future}).status_code == 422
+        assert client.post(f"/api/v1/inventory/{item['id']}/sell", json={"sold_date": future, "expected_version": item["version"]}).status_code == 422
 
 
 def test_inventory_card_edit_updates_item():
@@ -212,8 +263,8 @@ def test_archived_inventory_rejects_stock_actions():
         login(client)
         created = client.post("/api/v1/inventory", json={"item_code": "ARCHIVE-ACTIONS", "purchase_date": "2026-11-10", "purchase_price_paise": 10000}).json()
         assert client.delete(f"/api/v1/inventory/{created['id']}?expected_version={created['version']}").status_code == 204
-        assert client.post(f"/api/v1/inventory/{created['id']}/sell", json={"sold_date": "2026-11-11"}).status_code == 409
-        assert client.post(f"/api/v1/inventory/{created['id']}/reverse-sale", json={"reversal_date": "2026-11-11", "reason": "Correction"}).status_code == 409
+        assert client.post(f"/api/v1/inventory/{created['id']}/sell", json={"sold_date": "2026-11-11", "expected_version": created["version"]}).status_code == 409
+        assert client.post(f"/api/v1/inventory/{created['id']}/reverse-sale", json={"reversal_date": "2026-11-11", "reason": "Correction", "expected_version": created["version"]}).status_code == 409
 
 
 def test_archived_inventory_can_be_restored():
@@ -244,7 +295,7 @@ def test_inventory_history_preserves_original_and_correction_and_restates_report
     with TestClient(app) as client:
         login(client)
         created = client.post("/api/v1/inventory", json={"item_code": "HISTORY-EDIT-001", "purchase_date": "2026-10-01", "purchase_price_paise": 10000}).json()
-        client.post(f"/api/v1/inventory/{created['id']}/sell", json={"sold_date": "2026-10-10"})
+        client.post(f"/api/v1/inventory/{created['id']}/sell", json={"sold_date": "2026-10-10", "expected_version": created["version"]})
         before = client.get("/api/v1/reports/dashboard?month=2026-10").json()
         assert before["cogs_paise"] == 10000
         updated = client.patch(f"/api/v1/inventory/{created['id']}", json={"item_code": "HISTORY-EDIT-001", "purchase_date": "2026-10-01", "purchase_price_paise": 12500, "expected_version": created["version"] + 1, "confirm_historical_correction": True})
@@ -284,7 +335,7 @@ def test_corrected_purchase_date_restates_stock_valuation_month():
     with TestClient(app) as client:
         login(client)
         created = client.post("/api/v1/inventory", json={"item_code": "HISTORY-DATE-001", "purchase_date": "2026-10-10", "purchase_price_paise": 10000}).json()
-        client.post(f"/api/v1/inventory/{created['id']}/sell", json={"sold_date": "2026-10-20"})
+        client.post(f"/api/v1/inventory/{created['id']}/sell", json={"sold_date": "2026-10-20", "expected_version": created["version"]})
         corrected = client.patch(f"/api/v1/inventory/{created['id']}", json={"item_code": "HISTORY-DATE-001", "purchase_date": "2026-09-15", "purchase_price_paise": 12000, "expected_version": created["version"] + 1, "confirm_historical_correction": True})
         assert corrected.status_code == 200
         september = client.get("/api/v1/reports/dashboard?month=2026-09").json()
@@ -312,10 +363,33 @@ def test_legacy_sale_date_endpoint_rejects_stale_version():
         login(client)
         created = client.post("/api/v1/inventory", json={"item_code": "SALE-ENDPOINT-001", "purchase_date": "2026-11-01", "purchase_price_paise": 10000}).json()
         sold = client.post(f"/api/v1/inventory/{created['id']}/sell", json={"sold_date": "2026-11-10", "expected_version": created["version"]}).json()
-        corrected = client.post(f"/api/v1/inventory/{created['id']}/correct-sale-date", json={"sold_date": "2026-11-11", "expected_version": sold["version"]})
+        unconfirmed = client.post(f"/api/v1/inventory/{created['id']}/correct-sale-date", json={"sold_date": "2026-11-11", "expected_version": sold["version"]})
+        assert unconfirmed.status_code == 409
+        assert unconfirmed.json()["detail"] == "HISTORICAL_CORRECTION_CONFIRMATION_REQUIRED"
+        history_before = client.get(f"/api/v1/inventory/{created['id']}/history").json()["entries"]
+        assert [entry["event_type"] for entry in history_before].count("SALE_DATE_CORRECTION") == 0
+        corrected = client.post(f"/api/v1/inventory/{created['id']}/correct-sale-date", json={"sold_date": "2026-11-11", "expected_version": sold["version"], "confirm_historical_correction": True})
         assert corrected.status_code == 200
-        stale = client.post(f"/api/v1/inventory/{created['id']}/correct-sale-date", json={"sold_date": "2026-11-12", "expected_version": sold["version"]})
+        assert corrected.json()["sale_date"] == "2026-11-11"
+        stale = client.post(f"/api/v1/inventory/{created['id']}/correct-sale-date", json={"sold_date": "2026-11-12", "expected_version": sold["version"], "confirm_historical_correction": True})
         assert stale.status_code == 409
+        history_after_stale = client.get(f"/api/v1/inventory/{created['id']}/history").json()["entries"]
+        assert [entry["event_type"] for entry in history_after_stale].count("SALE_DATE_CORRECTION") == 1
+
+
+def test_history_timestamps_are_explicit_utc_for_sqlite_records():
+    with TestClient(app) as client:
+        login(client)
+        item = client.post("/api/v1/inventory", json={"item_code": "UTC-HISTORY-001", "purchase_date": "2026-11-01", "purchase_price_paise": 10000}).json()
+        history = client.get(f"/api/v1/inventory/{item['id']}/history").json()["entries"]
+        assert history
+        assert history[0]["recorded_at"].endswith("+00:00") or history[0]["recorded_at"].endswith("Z")
+        sale = client.post("/api/v1/sales", json={"sale_date": "2026-11-10", "amount_paise": 50000}).json()
+        audit = client.get(f"/api/v1/sales/{sale['id']}/history").json()["entries"]
+        assert audit[0]["recorded_at"].endswith("+00:00") or audit[0]["recorded_at"].endswith("Z")
+        expense = client.post("/api/v1/expenses", json={"expense_date": "2026-11-10", "description": "Delivery", "amount_paise": 25000}).json()
+        expense_audit = client.get(f"/api/v1/expenses/{expense['id']}/history").json()["entries"]
+        assert expense_audit[0]["recorded_at"].endswith("+00:00") or expense_audit[0]["recorded_at"].endswith("Z")
 
 
 def test_future_purchase_date_is_rejected():
@@ -362,7 +436,7 @@ def test_dashboard_cogs_and_inventory_value():
     with TestClient(app) as client:
         login(client)
         item = client.post("/api/v1/inventory", json={"item_code": "REPORT-001", "purchase_date": "2026-11-01", "purchase_price_paise": 70000}).json()
-        client.post(f"/api/v1/inventory/{item['id']}/sell", json={"sold_date": "2026-11-12"})
+        client.post(f"/api/v1/inventory/{item['id']}/sell", json={"sold_date": "2026-11-12", "expected_version": item["version"]})
         dashboard = client.get("/api/v1/reports/dashboard?month=2026-11").json()
         assert dashboard["cogs_paise"] == 70000
         assert dashboard["closing_inventory_paise"] == 0
@@ -375,10 +449,11 @@ def test_dashboard_sale_reversal_posts_cogs_to_reversal_month_and_leaves_revenue
             "/api/v1/inventory",
             json={"item_code": "REVERSAL-MONTH-001", "purchase_date": "2026-11-01", "purchase_price_paise": 80000},
         ).json()
-        assert client.post(f"/api/v1/inventory/{item['id']}/sell", json={"sold_date": "2026-11-20"}).status_code == 200
+        sold = client.post(f"/api/v1/inventory/{item['id']}/sell", json={"sold_date": "2026-11-20", "expected_version": item["version"]})
+        assert sold.status_code == 200
         reversed_sale = client.post(
             f"/api/v1/inventory/{item['id']}/reverse-sale",
-            json={"reversal_date": "2026-12-01", "reason": "Customer requested reversal"},
+            json={"reversal_date": "2026-12-01", "reason": "Customer requested reversal", "expected_version": sold.json()["version"]},
         )
         assert reversed_sale.status_code == 200
         november = client.get("/api/v1/reports/dashboard?month=2026-11").json()
@@ -415,7 +490,7 @@ def test_dashboard_closing_inventory_uses_selected_month_end():
     with TestClient(app) as client:
         login(client)
         item = client.post("/api/v1/inventory", json={"item_code": "HISTORY-001", "purchase_date": "2026-10-01", "purchase_price_paise": 45000}).json()
-        client.post(f"/api/v1/inventory/{item['id']}/sell", json={"sold_date": "2026-11-02"})
+        client.post(f"/api/v1/inventory/{item['id']}/sell", json={"sold_date": "2026-11-02", "expected_version": item["version"]})
         october = client.get("/api/v1/reports/dashboard?month=2026-10").json()
         november = client.get("/api/v1/reports/dashboard?month=2026-11").json()
         assert october["closing_inventory_paise"] == 45000

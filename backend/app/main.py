@@ -299,7 +299,11 @@ def delete_other_expense(expense_id: UUID, expected_version: int = Query(..., ge
 
 def audit_history(entity_type: str, entity_id: UUID, db: Session) -> dict:
     rows = list(db.scalars(select(AuditLog).where(AuditLog.entity_type == entity_type, AuditLog.entity_id == str(entity_id)).order_by(AuditLog.created_at, AuditLog.id)).all())
-    return {"entity_id": entity_id, "entries": [{"action": row.action, "recorded_at": row.created_at, "old_values": json.loads(row.old_values_json or "{}"), "new_values": json.loads(row.new_values_json or "{}")} for row in rows]}
+    return {"entity_id": entity_id, "entries": [{"action": row.action, "recorded_at": _utc_timestamp(row.created_at), "old_values": json.loads(row.old_values_json or "{}"), "new_values": json.loads(row.new_values_json or "{}")} for row in rows]}
+
+
+def _utc_timestamp(value: datetime) -> datetime:
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
 
 
 @app.get("/api/v1/sales/{sale_id}/history", response_model=AuditHistoryResponse)
@@ -463,7 +467,7 @@ def restore_inventory(item_id: UUID, expected_version: int = Query(..., ge=1), d
 @app.post("/api/v1/inventory/{item_id}/sell", response_model=InventoryResponse)
 def sell_item(item_id: UUID, payload: SellRequest, db: Session = Depends(get_db), user: User = Depends(current_user)):
     item = require_active_item(item_id, db)
-    if payload.expected_version is not None and payload.expected_version != item.version:
+    if payload.expected_version != item.version:
         raise HTTPException(status_code=409, detail="Inventory item changed elsewhere")
     if item.current_status != InventoryStatus.IN_STOCK:
         raise HTTPException(status_code=409, detail="Item is not currently in stock")
@@ -472,12 +476,14 @@ def sell_item(item_id: UUID, payload: SellRequest, db: Session = Depends(get_db)
     previous_reversal = db.scalar(select(InventoryEvent).where(InventoryEvent.inventory_item_id == item.id, InventoryEvent.event_type == EventType.SALE_REVERSED).order_by(InventoryEvent.created_at.desc(), InventoryEvent.id.desc()))
     if previous_reversal and payload.sold_date < previous_reversal.event_date:
         raise HTTPException(status_code=422, detail="Sale date cannot be before the previous reversal")
-    item.current_status = InventoryStatus.SOLD
-    item.version += 1
-    item.events.append(InventoryEvent(event_type=EventType.SOLD, event_date=payload.sold_date))
+    result = db.execute(sql_update(InventoryItem).where(InventoryItem.id == item.id, InventoryItem.version == payload.expected_version, InventoryItem.current_status == InventoryStatus.IN_STOCK, InventoryItem.archived_at.is_(None)).values(current_status=InventoryStatus.SOLD, version=InventoryItem.version + 1))
+    if result.rowcount != 1:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Inventory item changed elsewhere")
+    db.add(InventoryEvent(inventory_item_id=item.id, event_type=EventType.SOLD, event_date=payload.sold_date))
     db.commit()
     db.refresh(item)
-    return item
+    return {**item.__dict__, "sale_date": payload.sold_date}
 
 
 @app.patch("/api/v1/inventory/{item_id}", response_model=InventoryResponse)
@@ -533,7 +539,7 @@ def update_inventory(item_id: UUID, payload: InventoryUpdate, db: Session = Depe
     db.add(AuditLog(entity_type="inventory_item", entity_id=str(item.id), action="UPDATE", old_values_json=json.dumps(old), new_values_json=json.dumps(payload.model_dump(exclude={"expected_version": True}, mode="json")), user_id=user.id))
     db.commit()
     db.refresh(item)
-    return item
+    return {**item.__dict__, "sale_date": next_sale_date}
 
 
 @app.get("/api/v1/inventory/{item_id}/history", response_model=InventoryHistoryResponse)
@@ -546,7 +552,7 @@ def inventory_history(item_id: UUID, db: Session = Depends(get_db), _user: User 
         entries.append({
             "event_type": EventType.PURCHASED if index == 0 else EventType.CORRECTION,
             "event_date": revision.purchase_date,
-            "recorded_at": revision.created_at,
+            "recorded_at": _utc_timestamp(revision.created_at),
             "purchase_date": revision.purchase_date,
             "purchase_price_paise": revision.purchase_price_paise,
             "previous_purchase_date": previous.purchase_date if previous else None,
@@ -556,7 +562,7 @@ def inventory_history(item_id: UUID, db: Session = Depends(get_db), _user: User 
     for event in events:
         if event.event_type in (EventType.PURCHASED, EventType.CORRECTION):
             continue
-        entries.append({"event_type": event.event_type, "event_date": event.event_date, "recorded_at": event.created_at, "previous_sale_date": None, "sale_date": event.event_date if event.event_type == EventType.SOLD else None, "reason": event.reason})
+        entries.append({"event_type": event.event_type, "event_date": event.event_date, "recorded_at": _utc_timestamp(event.created_at), "previous_sale_date": None, "sale_date": event.event_date if event.event_type == EventType.SOLD else None, "reason": event.reason})
         if event.event_type == EventType.SALE_DATE_CORRECTION:
             entries[-1].update(json.loads(event.reason or "{}"))
     entries.sort(key=lambda entry: entry["recorded_at"])
@@ -566,6 +572,8 @@ def inventory_history(item_id: UUID, db: Session = Depends(get_db), _user: User 
 @app.post("/api/v1/inventory/{item_id}/correct-sale-date", response_model=InventoryResponse)
 def correct_sale_date(item_id: UUID, payload: SaleDateCorrectionRequest, db: Session = Depends(get_db), user: User = Depends(current_user)):
     item = require_active_item(item_id, db)
+    if not payload.confirm_historical_correction:
+        raise HTTPException(status_code=409, detail="HISTORICAL_CORRECTION_CONFIRMATION_REQUIRED")
     if item.version != payload.expected_version:
         raise HTTPException(status_code=409, detail="Inventory item changed elsewhere")
     if item.current_status != InventoryStatus.SOLD:
@@ -583,7 +591,7 @@ def correct_sale_date(item_id: UUID, payload: SaleDateCorrectionRequest, db: Ses
         raise HTTPException(status_code=422, detail="Choose a different sale date")
     result = db.execute(
         sql_update(InventoryItem)
-        .where(InventoryItem.id == item.id, InventoryItem.version == payload.expected_version)
+        .where(InventoryItem.id == item.id, InventoryItem.version == payload.expected_version, InventoryItem.current_status == InventoryStatus.SOLD, InventoryItem.archived_at.is_(None))
         .values(version=InventoryItem.version + 1)
     )
     if result.rowcount != 1:
@@ -591,13 +599,13 @@ def correct_sale_date(item_id: UUID, payload: SaleDateCorrectionRequest, db: Ses
         raise HTTPException(status_code=409, detail="Inventory item changed elsewhere")
     db.add(InventoryEvent(inventory_item_id=item.id, event_type=EventType.SALE_DATE_CORRECTION, event_date=payload.sold_date, reference_event_id=sale.id, reason=json.dumps({"previous_sale_date": current_sale_date.isoformat(), "sale_date": payload.sold_date.isoformat()})))
     db.add(AuditLog(entity_type="inventory_item", entity_id=str(item.id), action="SALE_DATE_CORRECTION", old_values_json=json.dumps({"sale_date": current_sale_date.isoformat()}), new_values_json=json.dumps({"sale_date": payload.sold_date.isoformat()}), user_id=user.id))
-    db.commit(); db.refresh(item); return item
+    db.commit(); db.refresh(item); return {**item.__dict__, "sale_date": payload.sold_date}
 
 
 @app.post("/api/v1/inventory/{item_id}/reverse-sale", response_model=InventoryResponse)
 def reverse_sale(item_id: UUID, payload: ReverseSaleRequest, db: Session = Depends(get_db), user: User = Depends(current_user)):
     item = require_active_item(item_id, db)
-    if payload.expected_version is not None and payload.expected_version != item.version:
+    if payload.expected_version != item.version:
         raise HTTPException(status_code=409, detail="Inventory item changed elsewhere")
     if item.current_status != InventoryStatus.SOLD:
         raise HTTPException(status_code=409, detail="Only sold items can have a sale reversed")
@@ -606,9 +614,11 @@ def reverse_sale(item_id: UUID, payload: ReverseSaleRequest, db: Session = Depen
     effective_sale_date = correction.event_date if correction else (sale.event_date if sale else None)
     if not sale or payload.reversal_date < effective_sale_date or payload.reversal_date > business_today():
         raise HTTPException(status_code=422, detail="Reversal date must be between sale date and today")
-    item.current_status = InventoryStatus.IN_STOCK
-    item.version += 1
-    item.events.append(InventoryEvent(event_type=EventType.SALE_REVERSED, event_date=payload.reversal_date, reason=payload.reason, reference_event_id=sale.id))
+    result = db.execute(sql_update(InventoryItem).where(InventoryItem.id == item.id, InventoryItem.version == payload.expected_version, InventoryItem.current_status == InventoryStatus.SOLD, InventoryItem.archived_at.is_(None)).values(current_status=InventoryStatus.IN_STOCK, version=InventoryItem.version + 1))
+    if result.rowcount != 1:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Inventory item changed elsewhere")
+    db.add(InventoryEvent(inventory_item_id=item.id, event_type=EventType.SALE_REVERSED, event_date=payload.reversal_date, reason=payload.reason, reference_event_id=sale.id))
     db.commit()
     db.refresh(item)
     return item
@@ -691,4 +701,3 @@ def dashboard(month: str = Query(pattern=r"^\d{4}-\d{2}$"), db: Session = Depend
     comparisons = {key: {"current_paise": int(value), "previous_paise": int(previous[key]) if previous else None, "change_paise": int(value - previous[key]) if previous else None} for key, value in (("sales_paise", sales), ("gross_profit_paise", gross), ("net_operating_profit_paise", net_operating_profit))}
     reconciliation_difference = closing - (opening_inventory + purchases - cogs)
     return DashboardResponse(month=month, sales_paise=sales, purchases_paise=purchases, cogs_paise=cogs, gross_profit_paise=gross, gross_margin_percentage=(gross / sales * 100) if sales else None, other_expenses_paise=other_expenses, net_operating_profit_paise=net_operating_profit, operating_margin_percentage=(net_operating_profit / sales * 100) if sales else None, closing_inventory_paise=closing, unsold_item_count=unsold_count, provisional=month == business_month(), trend=trend, comparisons=comparisons, ageing_buckets=[{"bucket": key, "item_count": values[0], "value_paise": values[1]} for key, values in ageing.items()], reconciliation={"opening_inventory_paise": opening_inventory, "purchases_paise": purchases, "cogs_paise": cogs, "closing_inventory_paise": closing, "difference_paise": reconciliation_difference, "warning": reconciliation_difference != 0})
-
