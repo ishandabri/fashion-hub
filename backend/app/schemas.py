@@ -116,8 +116,8 @@ class InventoryPage(BaseModel):
 
 
 class InventoryHistoryEntry(BaseModel):
-    event_type: Literal["PURCHASED", "SOLD", "SALE_REVERSED", "CORRECTION", "SALE_DATE_CORRECTION"]
-    event_date: date
+    event_type: Literal["PURCHASED", "SOLD", "SALE_REVERSED", "CORRECTION", "SALE_DATE_CORRECTION", "ARCHIVE", "RESTORE"]
+    event_date: date | None
     recorded_at: datetime
     purchase_date: date | None = None
     purchase_price_paise: int | None = None

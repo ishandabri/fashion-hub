@@ -2,6 +2,8 @@
 
 ## Direction
 
+Inventory History is an oldest-recorded-first timeline. Archive and restore appear as timestamp-only entries; current cards do not retain a stale sale date after reversal.
+
 Dashboard chart direction: calm, exact, and practical, grounded in paper-ledger bookkeeping with restrained ink and red for losses. The 12-month P&L chart is the primary visual moment; its rupee figures use tabular numerals at 12px with at least 8px clearance from bars and 14px clearance below negative bars. Keep the existing 176px chart height and 16px card padding so the figures remain readable on phones without expanding the dashboard.
 
 Minimal, light, neutral, content-first, and editorial. Use whitespace, subtle grey borders, clean cards, minimal shadows, neutral text, and one restrained primary accent. Do not use gradients, glassmorphism, or decorative clutter.

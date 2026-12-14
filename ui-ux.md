@@ -2,6 +2,8 @@
 
 ## Experience goal
 
+Inventory cards always show purchase date and cost; only sold cards show a sale date. History states “Oldest recorded first” and includes Archived and Restored entries with recorded times.
+
 Make daily work fast and obvious for a nontechnical shop owner. The interface should feel calm, lightweight, and trustworthy while making financial state and inventory health easy to understand.
 
 Dashboard hierarchy: keep the month control right-aligned in the Dashboard title row; show only Sales and Operating profit KPI cards, followed by inventory ageing (0–90, 91–180, 181–270, and 271+ days) and the 12-month P&L chart. Keep the Monthly P&L table, expense breakdown, and reconciliation behind the existing detailed-reports disclosure. Do not show an unsold-items KPI or a separate ageing attention panel.

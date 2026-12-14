@@ -193,6 +193,23 @@ def test_inventory_archive_hides_item_and_preserves_history():
         assert client.post("/api/v1/inventory", json={"item_code": "ARCHIVE-001", "purchase_date": "2026-11-11", "purchase_price_paise": 11000}).status_code == 409
 
 
+def test_inventory_history_includes_archive_restore_and_clears_sale_date_after_reversal():
+    with TestClient(app) as client:
+        login(client)
+        item = client.post("/api/v1/inventory", json={"item_code": "HISTORY-STATE-001", "purchase_date": "2026-11-01", "purchase_price_paise": 10000}).json()
+        sold = client.post(f"/api/v1/inventory/{item['id']}/sell", json={"sold_date": "2026-11-10", "expected_version": item["version"]}).json()
+        reversed_item = client.post(f"/api/v1/inventory/{item['id']}/reverse-sale", json={"reversal_date": "2026-11-15", "reason": "Customer return", "expected_version": sold["version"]}).json()
+        assert client.get(f"/api/v1/inventory?search=HISTORY-STATE-001").json()["items"][0]["sale_date"] is None
+        assert client.delete(f"/api/v1/inventory/{item['id']}?expected_version={reversed_item['version']}").status_code == 204
+        archived = client.get("/api/v1/inventory?archived=true").json()["items"][0]
+        restored = client.post(f"/api/v1/inventory/{item['id']}/restore?expected_version={archived['version']}").json()
+        history = client.get(f"/api/v1/inventory/{item['id']}/history").json()["entries"]
+        assert [entry["event_type"] for entry in history] == ["PURCHASED", "SOLD", "SALE_REVERSED", "ARCHIVE", "RESTORE"]
+        assert history[-2]["event_date"] is None
+        assert history[-1]["event_date"] is None
+        assert restored["archived_at"] is None
+
+
 def test_inventory_edit_rejects_archived_code():
     with TestClient(app) as client:
         login(client)

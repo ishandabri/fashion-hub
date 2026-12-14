@@ -125,4 +125,5 @@ The product is complete only when daily sales take seconds, inventory and events
 - Final icon decision: shadcn-compatible icons only.
 - Inventory archived items now have an Archived filter and reversible restore flow.
 - Inventory Status includes Archived; sold items cannot be archived.
+- Inventory cards show only the current sale date for sold items. Inventory History is oldest recorded first and includes archive and restore actions with recorded timestamps.
 

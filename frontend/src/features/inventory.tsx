@@ -26,7 +26,7 @@ type Item = {
 type Page = { items: Item[]; next_cursor: string | null; has_more: boolean };
 type HistoryEntry = {
   event_type: string;
-  event_date: string;
+  event_date?: string | null;
   recorded_at?: string | null;
   purchase_date?: string | null;
   purchase_price_paise?: number | null;
@@ -336,7 +336,7 @@ export function InventoryPage({ online }: { online: boolean }) {
               <div>
                 <strong>{item.item_code}</strong>
                 <small>
-                  Purchase {item.purchase_date} · {formatINR(item.purchase_price_paise)}{item.sale_date ? ` · Sold ${item.sale_date}` : ""}
+                  Purchase {item.purchase_date} · {formatINR(item.purchase_price_paise)}{item.current_status === "SOLD" && item.sale_date ? ` · Sold ${item.sale_date}` : ""}
                 </small>
                 <Age days={item.age_days} />
               </div>
@@ -380,6 +380,7 @@ export function InventoryPage({ online }: { online: boolean }) {
         >
           {historyOpen ? (
             <div className="history-view">
+              <p className="muted">Oldest recorded first</p>
               {!editing.archived_at && <button className="ghost history-back" type="button" onClick={() => setHistoryOpen(false)}>
                 ‹ Back to item
               </button>}
@@ -388,16 +389,14 @@ export function InventoryPage({ online }: { online: boolean }) {
                   <span className="history-dot" aria-hidden="true" />
                   <div className="history-event-body">
                     <div className="history-event-heading">
-                      <strong>{({ PURCHASED: "Purchased", CORRECTION: "Purchase correction", SOLD: "Sold", SALE_DATE_CORRECTION: "Sale date correction", SALE_REVERSED: "Sale reversed" } as Record<string, string>)[entry.event_type] ?? entry.event_type}</strong>
+                      <strong>{({ PURCHASED: "Purchased", CORRECTION: "Purchase correction", SOLD: "Sold", SALE_DATE_CORRECTION: "Sale date correction", SALE_REVERSED: "Sale reversed", ARCHIVE: "Archived", RESTORE: "Restored" } as Record<string, string>)[entry.event_type] ?? entry.event_type}</strong>
                       {entry.purchase_price_paise != null && <strong className="history-amount">{formatINR(entry.purchase_price_paise)}</strong>}
                     </div>
-                    <time dateTime={entry.event_date}>{formatHistoryDate(entry.event_date)}</time>
+                    {entry.event_date && <time dateTime={entry.event_date}>{formatHistoryDate(entry.event_date)}</time>}
                     <small>Recorded {formatRecordedAt(entry.recorded_at)}</small>
-                    {entry.purchase_date && <small>Purchase date {formatHistoryDate(entry.purchase_date)}</small>}
-                    {entry.previous_purchase_date && <small>Previous purchase {formatHistoryDate(entry.previous_purchase_date)} · {formatINR(entry.previous_purchase_price_paise ?? 0)}</small>}
-                    {entry.event_type === "SOLD" && <small>Sale date {formatHistoryDate(entry.sale_date ?? entry.event_date)}</small>}
-                    {entry.event_type === "SALE_DATE_CORRECTION" && <small>Sale date changed from {formatHistoryDate(entry.previous_sale_date ?? "")} to {formatHistoryDate(entry.sale_date ?? entry.event_date)}</small>}
-                    {entry.event_type === "SALE_REVERSED" && <small>Reversal date {formatHistoryDate(entry.event_date)}{entry.reason ? ` · ${entry.reason}` : ""}</small>}
+                    {entry.previous_purchase_date && <small>Changed from {formatHistoryDate(entry.previous_purchase_date)} · {formatINR(entry.previous_purchase_price_paise ?? 0)}</small>}
+                    {entry.event_type === "SALE_DATE_CORRECTION" && <small>Changed from {formatHistoryDate(entry.previous_sale_date ?? "")} to {formatHistoryDate(entry.sale_date ?? entry.event_date ?? "")}</small>}
+                    {entry.event_type === "SALE_REVERSED" && entry.reason && <small>{entry.reason}</small>}
                   </div>
                 </div>
               )) : <p className="muted">No history recorded.</p>}

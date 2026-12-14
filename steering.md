@@ -2,6 +2,8 @@
 
 This document records project-wide decisions. Update it when a decision changes.
 
+Inventory cards show only the current sale date for sold items. History is oldest recorded first and includes Archived and Restored audit actions.
+
 | Area | Decision |
 | --- | --- |
 | Product | A simple clothing-store P&L and inventory manager; not a POS, ERP, or billing system |

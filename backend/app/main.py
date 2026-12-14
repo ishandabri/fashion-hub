@@ -390,7 +390,7 @@ def list_inventory(
     for item in items:
         sale = db.scalar(select(InventoryEvent).where(InventoryEvent.inventory_item_id == item.id, InventoryEvent.event_type == EventType.SOLD).order_by(InventoryEvent.created_at.desc()))
         correction = db.scalar(select(InventoryEvent).where(InventoryEvent.reference_event_id == sale.id, InventoryEvent.event_type == EventType.SALE_DATE_CORRECTION).order_by(InventoryEvent.created_at.desc())) if sale else None
-        result.append({**item.__dict__, "sale_date": correction.event_date if correction else (sale.event_date if sale else None), "age_days": (business_today() - item.purchase_date).days if item.current_status == InventoryStatus.IN_STOCK else None})
+        result.append({**item.__dict__, "sale_date": (correction.event_date if correction else sale.event_date) if item.current_status == InventoryStatus.SOLD and sale else None, "age_days": (business_today() - item.purchase_date).days if item.current_status == InventoryStatus.IN_STOCK else None})
     return InventoryPage(items=result, next_cursor=next_cursor, has_more=has_more)
 
 
@@ -441,7 +441,7 @@ def archive_inventory(item_id: UUID, expected_version: int = Query(..., ge=1), d
     item.archived_at = __import__("datetime").datetime.utcnow()
     item.archived_by = user.id
     item.version += 1
-    db.add(AuditLog(entity_type="inventory_item", entity_id=str(item.id), action="ARCHIVE", old_values_json=json.dumps({"item_code": item.item_code, "current_status": item.current_status}), user_id=user.id))
+    db.add(AuditLog(entity_type="inventory_item", entity_id=str(item.id), action="ARCHIVE", old_values_json=json.dumps({"item_code": item.item_code, "current_status": item.current_status}), user_id=user.id, created_at=__import__("datetime").datetime.utcnow()))
     db.commit()
 
 
@@ -458,7 +458,7 @@ def restore_inventory(item_id: UUID, expected_version: int = Query(..., ge=1), d
     item.archived_at = None
     item.archived_by = None
     item.version += 1
-    db.add(AuditLog(entity_type="inventory_item", entity_id=str(item.id), action="RESTORE", old_values_json=json.dumps({"archived_at": True}), user_id=user.id))
+    db.add(AuditLog(entity_type="inventory_item", entity_id=str(item.id), action="RESTORE", old_values_json=json.dumps({"archived_at": True}), user_id=user.id, created_at=__import__("datetime").datetime.utcnow()))
     db.commit()
     db.refresh(item)
     return item
@@ -565,7 +565,10 @@ def inventory_history(item_id: UUID, db: Session = Depends(get_db), _user: User 
         entries.append({"event_type": event.event_type, "event_date": event.event_date, "recorded_at": _utc_timestamp(event.created_at), "previous_sale_date": None, "sale_date": event.event_date if event.event_type == EventType.SOLD else None, "reason": event.reason})
         if event.event_type == EventType.SALE_DATE_CORRECTION:
             entries[-1].update(json.loads(event.reason or "{}"))
-    entries.sort(key=lambda entry: entry["recorded_at"])
+    audits = list(db.scalars(select(AuditLog).where(AuditLog.entity_type == "inventory_item", AuditLog.entity_id == str(item.id), AuditLog.action.in_(("ARCHIVE", "RESTORE"))).order_by(AuditLog.created_at, AuditLog.id)).all())
+    for audit in audits:
+        entries.append({"event_type": audit.action, "event_date": None, "recorded_at": _utc_timestamp(audit.created_at)})
+    entries.sort(key=lambda entry: (entry["recorded_at"], entry["event_type"]))
     return {"item_id": item.id, "entries": entries}
 
 
