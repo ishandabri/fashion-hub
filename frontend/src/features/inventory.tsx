@@ -336,8 +336,9 @@ export function InventoryPage({ online }: { online: boolean }) {
               <div>
                 <strong>{item.item_code}</strong>
                 <small>
-                  Purchase {item.purchase_date} · {formatINR(item.purchase_price_paise)}{item.current_status === "SOLD" && item.sale_date ? ` · Sold ${item.sale_date}` : ""}
+                  Purchase {item.purchase_date} · {formatINR(item.purchase_price_paise)}
                 </small>
+                {item.current_status === "SOLD" && item.sale_date && <small>Sold {item.sale_date}</small>}
                 <Age days={item.age_days} />
               </div>
               <span className="row-end">
