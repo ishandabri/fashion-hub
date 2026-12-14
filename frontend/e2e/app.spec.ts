@@ -259,7 +259,7 @@ test("supports rapid inventory entry from the keyboard", async ({ page }) => {
   await expect(code).toBeFocused();
 });
 
-test("opens inventory purchase history without a blank modal", async ({ page }) => {
+test("opens inventory history without a blank modal", async ({ page }) => {
   await page.getByRole("link", { name: "Inventory" }).click();
   const itemCode = `HISTORY-${Date.now()}`;
   await page.getByRole("textbox", { name: "Item code" }).fill(itemCode);
@@ -272,8 +272,8 @@ test("opens inventory purchase history without a blank modal", async ({ page }) 
   await page.locator(".list-button").filter({ hasText: itemCode }).click();
   await page.getByRole("button", { name: "History", exact: true }).click();
 
-  await expect(page.getByRole("heading", { name: "Purchase history" })).toBeVisible();
-  await expect(page.getByText(/Original purchase/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "History" })).toBeVisible();
+  await expect(page.getByText(/Purchased/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Cancel" })).toHaveCount(0);
   expect(errors).toEqual([]);
 });

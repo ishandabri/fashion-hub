@@ -184,7 +184,16 @@ def test_inventory_code_unique_race_returns_conflict(monkeypatch: pytest.MonkeyP
 
         monkeypatch.undo()
         item = client.post("/api/v1/inventory", json={"item_code": "RACE-EDIT", "purchase_date": "2026-11-10", "purchase_price_paise": 10000}).json()
-        monkeypatch.setattr(Session, "flush", fail_inventory_flush)
+        original_execute = Session.execute
+        def fail_inventory_update(self: Session, statement, *args, **kwargs):
+            if getattr(getattr(statement, "table", None), "name", None) == InventoryItem.__table__.name:
+                raise IntegrityError(
+                    "UPDATE inventory_items",
+                    {},
+                    sqlite3.IntegrityError("UNIQUE constraint failed: inventory_items.item_code_normalized"),
+                )
+            return original_execute(self, statement, *args, **kwargs)
+        monkeypatch.setattr(Session, "execute", fail_inventory_update)
         update = client.patch(
             f"/api/v1/inventory/{item['id']}",
             json={
@@ -243,10 +252,32 @@ def test_inventory_history_preserves_original_and_correction_and_restates_report
         after = client.get("/api/v1/reports/dashboard?month=2026-10").json()
         assert after["cogs_paise"] == 12500
         history = client.get(f"/api/v1/inventory/{created['id']}/history").json()["entries"]
-        assert [entry["event_type"] for entry in history[:2]] == ["PURCHASED", "CORRECTION"]
+        assert history[0]["event_type"] == "PURCHASED"
+        correction = next(entry for entry in history if entry["event_type"] == "CORRECTION")
         assert history[0]["purchase_price_paise"] == 10000
-        assert history[1]["purchase_price_paise"] == 12500
-        assert history[1]["previous_purchase_price_paise"] == 10000
+        assert correction["purchase_price_paise"] == 12500
+        assert correction["previous_purchase_price_paise"] == 10000
+
+
+def test_sold_inventory_history_and_corrections_use_effective_sale_date():
+    with TestClient(app) as client:
+        login(client)
+        created = client.post("/api/v1/inventory", json={"item_code": "SALE-HISTORY-001", "purchase_date": "2026-09-01", "purchase_price_paise": 10000}).json()
+        sold = client.post(f"/api/v1/inventory/{created['id']}/sell", json={"sold_date": "2026-10-10", "expected_version": created["version"]}).json()
+        updated = client.patch(f"/api/v1/inventory/{created['id']}", json={"item_code": "SALE-HISTORY-002", "purchase_date": "2026-09-02", "purchase_price_paise": 12000, "sale_date": "2026-09-20", "expected_version": sold["version"], "confirm_historical_correction": True})
+        assert updated.status_code == 200
+        assert client.get("/api/v1/inventory?status=SOLD").json()["items"][0]["sale_date"] == "2026-09-20"
+        history = client.get(f"/api/v1/inventory/{created['id']}/history").json()["entries"]
+        assert {entry["event_type"] for entry in history} == {"PURCHASED", "SOLD", "CORRECTION", "SALE_DATE_CORRECTION"}
+        sale_correction = next(entry for entry in history if entry["event_type"] == "SALE_DATE_CORRECTION")
+        assert sale_correction["previous_sale_date"] == "2026-10-10"
+        assert sale_correction["sale_date"] == "2026-09-20"
+        assert client.get("/api/v1/reports/dashboard?month=2026-09").json()["cogs_paise"] == 12000
+        assert client.get("/api/v1/reports/dashboard?month=2026-10").json()["cogs_paise"] == 0
+
+        corrected = client.patch(f"/api/v1/inventory/{created['id']}", json={"item_code": "SALE-HISTORY-002", "purchase_date": "2026-09-02", "purchase_price_paise": 12000, "sale_date": "2026-10-10", "expected_version": updated.json()["version"], "confirm_historical_correction": True})
+        assert corrected.status_code == 200
+        assert client.get("/api/v1/reports/dashboard?month=2026-10").json()["cogs_paise"] == 12000
 
 
 def test_corrected_purchase_date_restates_stock_valuation_month():
@@ -262,6 +293,29 @@ def test_corrected_purchase_date_restates_stock_valuation_month():
         assert september["closing_inventory_paise"] == 12000
         assert october["purchases_paise"] == 0
         assert october["cogs_paise"] == 12000
+
+
+def test_resold_inventory_allows_same_day_reversal_and_preserves_event_order():
+    with TestClient(app) as client:
+        login(client)
+        created = client.post("/api/v1/inventory", json={"item_code": "RESALE-ORDER-001", "purchase_date": "2026-11-01", "purchase_price_paise": 10000}).json()
+        sold = client.post(f"/api/v1/inventory/{created['id']}/sell", json={"sold_date": "2026-11-10", "expected_version": created["version"]}).json()
+        reversed_sale = client.post(f"/api/v1/inventory/{created['id']}/reverse-sale", json={"reversal_date": "2026-11-10", "reason": "Customer return", "expected_version": sold["version"]}).json()
+        resold = client.post(f"/api/v1/inventory/{created['id']}/sell", json={"sold_date": "2026-11-10", "expected_version": reversed_sale["version"]})
+        assert resold.status_code == 200
+        too_early = client.post(f"/api/v1/inventory/{created['id']}/reverse-sale", json={"reversal_date": "2026-11-09", "reason": "Invalid chronology", "expected_version": resold.json()["version"]})
+        assert too_early.status_code == 422
+
+
+def test_legacy_sale_date_endpoint_rejects_stale_version():
+    with TestClient(app) as client:
+        login(client)
+        created = client.post("/api/v1/inventory", json={"item_code": "SALE-ENDPOINT-001", "purchase_date": "2026-11-01", "purchase_price_paise": 10000}).json()
+        sold = client.post(f"/api/v1/inventory/{created['id']}/sell", json={"sold_date": "2026-11-10", "expected_version": created["version"]}).json()
+        corrected = client.post(f"/api/v1/inventory/{created['id']}/correct-sale-date", json={"sold_date": "2026-11-11", "expected_version": sold["version"]})
+        assert corrected.status_code == 200
+        stale = client.post(f"/api/v1/inventory/{created['id']}/correct-sale-date", json={"sold_date": "2026-11-12", "expected_version": sold["version"]})
+        assert stale.status_code == 409
 
 
 def test_future_purchase_date_is_rejected():

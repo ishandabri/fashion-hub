@@ -32,6 +32,9 @@ type HistoryEntry = {
   purchase_price_paise?: number | null;
   previous_purchase_date?: string | null;
   previous_purchase_price_paise?: number | null;
+  previous_sale_date?: string | null;
+  sale_date?: string | null;
+  reason?: string | null;
 };
 type HistoryResponse = { item_id: string; entries: HistoryEntry[] };
 
@@ -140,6 +143,7 @@ export function InventoryPage({ online }: { online: boolean }) {
           item_code: code,
           purchase_date: date,
           purchase_price_paise: toPaise(price),
+          sale_date: editing!.current_status === "SOLD" ? saleDate : undefined,
           expected_version: editing!.version,
           confirm_historical_correction: correctionConfirm,
         }),
@@ -188,10 +192,6 @@ export function InventoryPage({ online }: { online: boolean }) {
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       toast.success("Item marked sold");
     },
-  });
-  const correctSale = useMutation({
-    mutationFn: () => api(`/api/v1/inventory/${editing!.id}/correct-sale-date`, { method: "POST", body: JSON.stringify({ sold_date: saleDate, expected_version: editing!.version }) }),
-    onSuccess: () => { setEditing(null); setCorrectionConfirm(false); qc.invalidateQueries({queryKey:["inventory"]}); qc.invalidateQueries({queryKey:["dashboard"]}); toast.success("Sale date corrected"); },
   });
   const change = useMutation({
     mutationFn: () =>
@@ -369,7 +369,7 @@ export function InventoryPage({ online }: { online: boolean }) {
       </div>
       {editing && (
         <Modal
-          title={historyOpen ? "Purchase history" : "Edit inventory"}
+          title={historyOpen ? "History" : "Edit inventory"}
           description={editing.item_code}
           onClose={() => {
             setEditing(null);
@@ -388,13 +388,16 @@ export function InventoryPage({ online }: { online: boolean }) {
                   <span className="history-dot" aria-hidden="true" />
                   <div className="history-event-body">
                     <div className="history-event-heading">
-                      <strong>{entry.event_type === "CORRECTION" ? "Correction" : "Original purchase"}</strong>
-                      <strong className="history-amount">{formatINR(entry.purchase_price_paise ?? 0)}</strong>
+                      <strong>{({ PURCHASED: "Purchased", CORRECTION: "Purchase correction", SOLD: "Sold", SALE_DATE_CORRECTION: "Sale date correction", SALE_REVERSED: "Sale reversed" } as Record<string, string>)[entry.event_type] ?? entry.event_type}</strong>
+                      {entry.purchase_price_paise != null && <strong className="history-amount">{formatINR(entry.purchase_price_paise)}</strong>}
                     </div>
                     <time dateTime={entry.event_date}>{formatHistoryDate(entry.event_date)}</time>
                     <small>Recorded {formatRecordedAt(entry.recorded_at)}</small>
                     {entry.purchase_date && <small>Purchase date {formatHistoryDate(entry.purchase_date)}</small>}
                     {entry.previous_purchase_date && <small>Previous purchase {formatHistoryDate(entry.previous_purchase_date)} · {formatINR(entry.previous_purchase_price_paise ?? 0)}</small>}
+                    {entry.event_type === "SOLD" && <small>Sale date {formatHistoryDate(entry.sale_date ?? entry.event_date)}</small>}
+                    {entry.event_type === "SALE_DATE_CORRECTION" && <small>Sale date changed from {formatHistoryDate(entry.previous_sale_date ?? "")} to {formatHistoryDate(entry.sale_date ?? entry.event_date)}</small>}
+                    {entry.event_type === "SALE_REVERSED" && <small>Reversal date {formatHistoryDate(entry.event_date)}{entry.reason ? ` · ${entry.reason}` : ""}</small>}
                   </div>
                 </div>
               )) : <p className="muted">No history recorded.</p>}
@@ -416,7 +419,7 @@ export function InventoryPage({ online }: { online: boolean }) {
                   toast.error("Enter a positive whole-rupee price");
                   return;
                 }
-                if (!correctionConfirm && (date !== editing.purchase_date || toPaise(price) !== editing.purchase_price_paise)) {
+                if (!correctionConfirm && (date !== editing.purchase_date || toPaise(price) !== editing.purchase_price_paise || (editing.current_status === "SOLD" && saleDate !== (editing.sale_date || "")))) {
                   setCorrectionConfirm(true);
                   return;
                 }
@@ -427,14 +430,14 @@ export function InventoryPage({ online }: { online: boolean }) {
               <label>Item code<input value={code} onChange={(e) => setCode(e.target.value.replace(/\s/g, ""))} required /></label>
               <label>Purchase price<input type="text" inputMode="numeric" pattern="[0-9]*" value={price} onChange={(e) => setPrice(e.target.value.replace(/[^0-9]/g, ""))} required /></label>
               {editing.current_status === "SOLD" && <label>Sale date<input type="date" value={saleDate} onChange={(e) => setSaleDate(e.target.value)} required /></label>}
-              {correctionConfirm && <p className="warning-panel" role="status"><AlertCircle size={16} /><span><strong>Historical correction</strong><br />This may affect an earlier report. The original purchase record will be preserved.</span></p>}
+              {correctionConfirm && <p className="warning-panel" role="status"><AlertCircle size={16} /><span><strong>Historical correction</strong><br />This may affect an earlier report. The original purchase and sale records will be preserved.</span></p>}
               {archiveConfirm && <p className="warning-panel" role="alert"><strong>Archive this entry?</strong><br />It will leave active inventory and reports, while its history remains preserved.</p>}
               {update.error && <p className="error" role="alert">{(update.error as Error).message}</p>}
               {editing.current_status === "SOLD" && <div className="dialog-actions"><button className="danger" type="button" disabled={!online} onClick={() => { setSelected(editing); setEditing(null); setAction("reverse"); }}>Reverse sale</button></div>}
               <div className="dialog-actions">
                 <button className="secondary" type="button" onClick={() => setHistoryOpen(true)} disabled={!online}>History</button>
                 {editing.current_status !== "SOLD" && (!archiveConfirm ? <button className="danger inventory-delete" type="button" onClick={() => setArchiveConfirm(true)} disabled={!online || archive.isPending}><Trash2 size={16} />Archive</button> : <button className="danger" type="button" onClick={() => archive.mutate()} disabled={!online || archive.isPending}>{archive.isPending ? "Archiving..." : "Confirm archive"}</button>)}
-                {editing.current_status === "SOLD" && saleDate !== (editing.sale_date || "") ? <button className="primary" type="button" disabled={!online || correctSale.isPending} onClick={() => { if (!correctionConfirm) { setCorrectionConfirm(true); return; } correctSale.mutate(); }}>{correctSale.isPending ? "Saving..." : correctionConfirm ? "Confirm correction" : "Save sale date"}</button> : <button className="primary" type="submit" disabled={!online || update.isPending || archiveConfirm}>{update.isPending ? "Saving..." : correctionConfirm ? "Confirm correction" : "Save changes"}</button>}
+                <button className="primary" type="submit" disabled={!online || update.isPending || archiveConfirm}>{update.isPending ? "Saving..." : correctionConfirm ? "Confirm correction" : "Save changes"}</button>
               </div>
             </form>
           )}

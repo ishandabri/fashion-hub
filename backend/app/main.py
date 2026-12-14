@@ -10,7 +10,7 @@ from uuid import UUID
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import case, delete, func, or_, select
+from sqlalchemy import case, delete, func, or_, select, update as sql_update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 
@@ -469,6 +469,9 @@ def sell_item(item_id: UUID, payload: SellRequest, db: Session = Depends(get_db)
         raise HTTPException(status_code=409, detail="Item is not currently in stock")
     if payload.sold_date < item.purchase_date or payload.sold_date > business_today():
         raise HTTPException(status_code=422, detail="Sale date must be between purchase date and today")
+    previous_reversal = db.scalar(select(InventoryEvent).where(InventoryEvent.inventory_item_id == item.id, InventoryEvent.event_type == EventType.SALE_REVERSED).order_by(InventoryEvent.created_at.desc(), InventoryEvent.id.desc()))
+    if previous_reversal and payload.sold_date < previous_reversal.event_date:
+        raise HTTPException(status_code=422, detail="Sale date cannot be before the previous reversal")
     item.current_status = InventoryStatus.SOLD
     item.version += 1
     item.events.append(InventoryEvent(event_type=EventType.SOLD, event_date=payload.sold_date))
@@ -490,28 +493,44 @@ def update_inventory(item_id: UUID, payload: InventoryUpdate, db: Session = Depe
     duplicate = db.scalar(select(InventoryItem).where(InventoryItem.item_code_normalized == normalized, InventoryItem.id != item.id))
     if duplicate:
         raise HTTPException(status_code=409, detail="Item code already exists")
-    sale_events = list(db.scalars(select(InventoryEvent).where(InventoryEvent.inventory_item_id == item.id, InventoryEvent.event_type == EventType.SOLD)).all())
+    events = list(db.scalars(select(InventoryEvent).where(InventoryEvent.inventory_item_id == item.id).order_by(InventoryEvent.created_at, InventoryEvent.id)).all())
+    sale_events = [event for event in events if event.event_type == EventType.SOLD]
     if sale_events and any(payload.purchase_date > event.event_date for event in sale_events):
         raise HTTPException(status_code=422, detail="Purchase date cannot follow a sale event")
-    old = {"item_code": item.item_code, "purchase_date": item.purchase_date.isoformat(), "purchase_price_paise": item.purchase_price_paise}
+    current_sale = sale_events[-1] if item.current_status == InventoryStatus.SOLD and sale_events else None
+    corrections = [event for event in events if current_sale and event.event_type == EventType.SALE_DATE_CORRECTION and event.reference_event_id == current_sale.id]
+    current_sale_date = corrections[-1].event_date if corrections else (current_sale.event_date if current_sale else None)
+    sale_date_requested = "sale_date" in payload.model_fields_set
+    if sale_date_requested and item.current_status != InventoryStatus.SOLD:
+        raise HTTPException(status_code=409, detail="Only sold items can have a sale date")
+    next_sale_date = payload.sale_date if sale_date_requested else current_sale_date
+    previous_reversal = next((event for event in reversed(events) if current_sale and event.event_type == EventType.SALE_REVERSED and event.created_at < current_sale.created_at), None)
+    if current_sale and (next_sale_date is None or next_sale_date < payload.purchase_date or next_sale_date > business_today() or (previous_reversal and next_sale_date < previous_reversal.event_date)):
+        raise HTTPException(status_code=422, detail="Sale date must be between purchase date and today")
+    changed_sale = bool(current_sale and next_sale_date != current_sale_date)
     changed_purchase = item.purchase_date != payload.purchase_date or item.purchase_price_paise != payload.purchase_price_paise
-    if changed_purchase and not payload.confirm_historical_correction:
+    if (changed_purchase or changed_sale) and not payload.confirm_historical_correction:
         raise HTTPException(status_code=409, detail="HISTORICAL_CORRECTION_CONFIRMATION_REQUIRED")
-    item.item_code = payload.item_code
-    item.item_code_normalized = normalized
-    item.purchase_date = payload.purchase_date
-    item.purchase_price_paise = payload.purchase_price_paise
-    item.version += 1
-    if changed_purchase:
-        latest_revision = max(item.purchase_revisions, key=lambda revision: revision.revision_number, default=None)
-        item.purchase_revisions.append(InventoryPurchaseRevision(revision_number=(latest_revision.revision_number + 1 if latest_revision else 1), purchase_date=payload.purchase_date, purchase_price_paise=payload.purchase_price_paise, reason="Purchase details corrected", created_by=user.id))
-        item.events.append(InventoryEvent(event_type=EventType.CORRECTION, event_date=business_today(), reason="Purchase details corrected"))
-    db.add(AuditLog(entity_type="inventory_item", entity_id=str(item.id), action="UPDATE", old_values_json=json.dumps(old), new_values_json=json.dumps(payload.model_dump(exclude={"expected_version": True}, mode="json")), user_id=user.id))
+    old = {"item_code": item.item_code, "purchase_date": item.purchase_date.isoformat(), "purchase_price_paise": item.purchase_price_paise, "sale_date": current_sale_date.isoformat() if current_sale_date else None}
     try:
-        db.flush()
+        result = db.execute(
+            sql_update(InventoryItem)
+            .where(InventoryItem.id == item.id, InventoryItem.version == payload.expected_version)
+            .values(item_code=payload.item_code, item_code_normalized=normalized, purchase_date=payload.purchase_date, purchase_price_paise=payload.purchase_price_paise, version=InventoryItem.version + 1)
+        )
+        if result.rowcount != 1:
+            db.rollback()
+            raise HTTPException(status_code=409, detail="Inventory item changed elsewhere")
     except IntegrityError as error:
         db.rollback()
         _raise_inventory_code_conflict(error)
+    if changed_purchase:
+        latest_revision = max(item.purchase_revisions, key=lambda revision: revision.revision_number, default=None)
+        db.add(InventoryPurchaseRevision(inventory_item_id=item.id, revision_number=(latest_revision.revision_number + 1 if latest_revision else 1), purchase_date=payload.purchase_date, purchase_price_paise=payload.purchase_price_paise, reason="Purchase details corrected", created_by=user.id))
+        db.add(InventoryEvent(inventory_item_id=item.id, event_type=EventType.CORRECTION, event_date=business_today(), reason="Purchase details corrected"))
+    if changed_sale and current_sale:
+        db.add(InventoryEvent(inventory_item_id=item.id, event_type=EventType.SALE_DATE_CORRECTION, event_date=next_sale_date, reference_event_id=current_sale.id, reason=json.dumps({"previous_sale_date": current_sale_date.isoformat(), "sale_date": next_sale_date.isoformat()})))
+    db.add(AuditLog(entity_type="inventory_item", entity_id=str(item.id), action="UPDATE", old_values_json=json.dumps(old), new_values_json=json.dumps(payload.model_dump(exclude={"expected_version": True}, mode="json")), user_id=user.id))
     db.commit()
     db.refresh(item)
     return item
@@ -535,12 +554,12 @@ def inventory_history(item_id: UUID, db: Session = Depends(get_db), _user: User 
         })
     events = list(db.scalars(select(InventoryEvent).where(InventoryEvent.inventory_item_id == item.id).order_by(InventoryEvent.created_at, InventoryEvent.id)).all())
     for event in events:
-        if event.event_type == EventType.PURCHASED:
+        if event.event_type in (EventType.PURCHASED, EventType.CORRECTION):
             continue
-        entries.append({"event_type": event.event_type, "event_date": event.event_date, "recorded_at": event.created_at, "previous_sale_date": None, "sale_date": None, "reason": event.reason})
+        entries.append({"event_type": event.event_type, "event_date": event.event_date, "recorded_at": event.created_at, "previous_sale_date": None, "sale_date": event.event_date if event.event_type == EventType.SOLD else None, "reason": event.reason})
         if event.event_type == EventType.SALE_DATE_CORRECTION:
             entries[-1].update(json.loads(event.reason or "{}"))
-    entries.sort(key=lambda entry: (entry["event_date"], entry["recorded_at"]))
+    entries.sort(key=lambda entry: entry["recorded_at"])
     return {"item_id": item.id, "entries": entries}
 
 
@@ -555,14 +574,23 @@ def correct_sale_date(item_id: UUID, payload: SaleDateCorrectionRequest, db: Ses
     sale = next((e for e in reversed(events) if e.event_type == EventType.SOLD), None)
     if not sale:
         raise HTTPException(status_code=409, detail="Current sale not found")
-    previous_reversal = next((e for e in reversed(events) if e.event_type == EventType.SALE_REVERSED and e.created_at > sale.created_at), None)
+    previous_reversal = next((e for e in reversed(events) if e.event_type == EventType.SALE_REVERSED and e.created_at < sale.created_at), None)
     if payload.sold_date < item.purchase_date or payload.sold_date > business_today() or (previous_reversal and payload.sold_date < previous_reversal.event_date):
         raise HTTPException(status_code=422, detail="Sale date must be between purchase date, prior reversal, and today")
-    if payload.sold_date == sale.event_date:
+    correction = next((e for e in reversed(events) if e.event_type == EventType.SALE_DATE_CORRECTION and e.reference_event_id == sale.id), None)
+    current_sale_date = correction.event_date if correction else sale.event_date
+    if payload.sold_date == current_sale_date:
         raise HTTPException(status_code=422, detail="Choose a different sale date")
-    item.events.append(InventoryEvent(event_type=EventType.SALE_DATE_CORRECTION, event_date=payload.sold_date, reference_event_id=sale.id, reason=json.dumps({"previous_sale_date": sale.event_date.isoformat(), "sale_date": payload.sold_date.isoformat()})))
-    item.version += 1
-    db.add(AuditLog(entity_type="inventory_item", entity_id=str(item.id), action="SALE_DATE_CORRECTION", old_values_json=json.dumps({"sale_date": sale.event_date.isoformat()}), new_values_json=json.dumps({"sale_date": payload.sold_date.isoformat()}), user_id=user.id))
+    result = db.execute(
+        sql_update(InventoryItem)
+        .where(InventoryItem.id == item.id, InventoryItem.version == payload.expected_version)
+        .values(version=InventoryItem.version + 1)
+    )
+    if result.rowcount != 1:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Inventory item changed elsewhere")
+    db.add(InventoryEvent(inventory_item_id=item.id, event_type=EventType.SALE_DATE_CORRECTION, event_date=payload.sold_date, reference_event_id=sale.id, reason=json.dumps({"previous_sale_date": current_sale_date.isoformat(), "sale_date": payload.sold_date.isoformat()})))
+    db.add(AuditLog(entity_type="inventory_item", entity_id=str(item.id), action="SALE_DATE_CORRECTION", old_values_json=json.dumps({"sale_date": current_sale_date.isoformat()}), new_values_json=json.dumps({"sale_date": payload.sold_date.isoformat()}), user_id=user.id))
     db.commit(); db.refresh(item); return item
 
 
@@ -596,7 +624,7 @@ def dashboard(month: str = Query(pattern=r"^\d{4}-\d{2}$"), db: Session = Depend
     basis = select(InventoryPurchaseRevision).join(latest_revision, (latest_revision.c.inventory_item_id == InventoryPurchaseRevision.inventory_item_id) & (latest_revision.c.revision_number == InventoryPurchaseRevision.revision_number)).join(InventoryItem, InventoryItem.id == InventoryPurchaseRevision.inventory_item_id).where(InventoryItem.archived_at.is_(None)).subquery("purchase_basis")
     purchases = db.scalar(select(func.coalesce(func.sum(basis.c.purchase_price_paise), 0)).where(basis.c.purchase_date >= start, basis.c.purchase_date < next_start)) or 0
     correction = aliased(InventoryEvent)
-    correction_date = select(func.max(correction.event_date)).where(correction.event_type == EventType.SALE_DATE_CORRECTION, correction.reference_event_id == InventoryEvent.id).correlate(InventoryEvent).scalar_subquery()
+    correction_date = (select(correction.event_date).where(correction.event_type == EventType.SALE_DATE_CORRECTION, correction.reference_event_id == InventoryEvent.id).order_by(correction.created_at.desc(), correction.id.desc()).limit(1).correlate(InventoryEvent).scalar_subquery())
     effective_event_date = case((InventoryEvent.event_type == EventType.SOLD, func.coalesce(correction_date, InventoryEvent.event_date)), else_=InventoryEvent.event_date)
     cogs = db.scalar(
         select(func.coalesce(func.sum(case(
@@ -606,7 +634,7 @@ def dashboard(month: str = Query(pattern=r"^\d{4}-\d{2}$"), db: Session = Depend
         )), 0))
         .select_from(InventoryEvent)
         .join(basis, basis.c.inventory_item_id == InventoryEvent.inventory_item_id)
-        .where(effective_event_date >= start, effective_event_date < next_start)
+        .where(effective_event_date >= start, effective_event_date < next_start, InventoryEvent.event_type != EventType.SALE_DATE_CORRECTION)
     ) or 0
     effective_event_date = case((InventoryEvent.event_type == EventType.PURCHASED, basis.c.purchase_date), (InventoryEvent.event_type == EventType.SOLD, func.coalesce(correction_date, InventoryEvent.event_date)), else_=InventoryEvent.event_date)
     ranked_events = (
@@ -620,7 +648,7 @@ def dashboard(month: str = Query(pattern=r"^\d{4}-\d{2}$"), db: Session = Depend
         )
         .select_from(InventoryEvent)
         .join(basis, basis.c.inventory_item_id == InventoryEvent.inventory_item_id)
-        .where(effective_event_date <= month_end, InventoryEvent.event_type != EventType.CORRECTION)
+        .where(effective_event_date <= month_end, InventoryEvent.event_type.not_in((EventType.CORRECTION, EventType.SALE_DATE_CORRECTION)))
         .cte("ranked_inventory_events")
     )
     closing_row = db.execute(
@@ -641,7 +669,7 @@ def dashboard(month: str = Query(pattern=r"^\d{4}-\d{2}$"), db: Session = Depend
     other_expenses = db.scalar(select(func.coalesce(func.sum(OtherExpense.amount_paise), 0)).where(OtherExpense.deleted_at.is_(None), OtherExpense.expense_date >= start, OtherExpense.expense_date < next_start)) or 0
     operating_expenses = other_expenses
     net_operating_profit = gross - operating_expenses
-    opening_events = (select(InventoryEvent.inventory_item_id.label("item_id"), InventoryEvent.event_type.label("event_type"), func.row_number().over(partition_by=InventoryEvent.inventory_item_id, order_by=(effective_event_date.desc(), InventoryEvent.created_at.desc(), InventoryEvent.id.desc())).label("position")).select_from(InventoryEvent).join(basis, basis.c.inventory_item_id == InventoryEvent.inventory_item_id).where(effective_event_date < start, InventoryEvent.event_type != EventType.CORRECTION).cte("opening_inventory_events"))
+    opening_events = (select(InventoryEvent.inventory_item_id.label("item_id"), InventoryEvent.event_type.label("event_type"), func.row_number().over(partition_by=InventoryEvent.inventory_item_id, order_by=(effective_event_date.desc(), InventoryEvent.created_at.desc(), InventoryEvent.id.desc())).label("position")).select_from(InventoryEvent).join(basis, basis.c.inventory_item_id == InventoryEvent.inventory_item_id).where(effective_event_date < start, InventoryEvent.event_type.not_in((EventType.CORRECTION, EventType.SALE_DATE_CORRECTION))).cte("opening_inventory_events"))
     opening_inventory = int(db.execute(select(func.coalesce(func.sum(basis.c.purchase_price_paise), 0)).join(InventoryItem, InventoryItem.id == basis.c.inventory_item_id).join(opening_events, opening_events.c.item_id == InventoryItem.id).where(opening_events.c.position == 1, opening_events.c.event_type.in_((EventType.PURCHASED, EventType.SALE_REVERSED)), InventoryItem.archived_at.is_(None))).scalar_one() or 0)
     stock_rows = db.execute(select(basis.c.purchase_date, basis.c.purchase_price_paise).join(InventoryItem, InventoryItem.id == basis.c.inventory_item_id).join(ranked_events, ranked_events.c.item_id == InventoryItem.id).where(ranked_events.c.position == 1, ranked_events.c.event_type.in_((EventType.PURCHASED, EventType.SALE_REVERSED)), InventoryItem.archived_at.is_(None))).all()
     ageing = {"0_90": [0, 0], "91_180": [0, 0], "181_270": [0, 0], "271_plus": [0, 0]}

@@ -95,6 +95,7 @@ class InventoryCreate(BaseModel):
 class InventoryUpdate(InventoryCreate):
     expected_version: int = Field(ge=1)
     confirm_historical_correction: bool = False
+    sale_date: date | None = None
 
 
 class InventoryResponse(InventoryCreate):
@@ -105,6 +106,7 @@ class InventoryResponse(InventoryCreate):
     created_at: datetime
     archived_at: datetime | None = None
     age_days: int | None = None
+    sale_date: date | None = None
 
 
 class InventoryPage(BaseModel):

@@ -32,13 +32,13 @@ Every physical item has a unique item code containing no whitespace, purchase da
 
 During normalization migration, legacy collisions are repaired without merging records: the earliest-created item keeps the normalized base code and later items receive deterministic `-2`, `-3`, and higher suffixes. Item IDs, events, purchase revisions, and prices remain unchanged, and each rename is audited.
 
-Statuses are `IN_STOCK` and `SOLD`, backed by an immutable event history. Inventory actions use `PURCHASED`, `SOLD`, `SALE_REVERSED`, and `CORRECTION`.
+Statuses are `IN_STOCK` and `SOLD`, backed by an immutable event history. Inventory actions use `PURCHASED`, `SOLD`, `SALE_REVERSED`, `CORRECTION`, and `SALE_DATE_CORRECTION`.
 
 Mark sold validates that the item is in stock, sale date is not before purchase or in the future, and no duplicate sale event exists. The single Reverse sale action requires a reason, validates chronology, restores stock, reverses COGS in the reversal month, and preserves the original sale event. Daily sales are never changed automatically; any revenue correction is entered separately in Daily Sales.
 
 New inventory is entered manually.
 
-Inventory purchase date and cost corrections require explicit confirmation. The original purchase values remain immutable in purchase revision history, and confirmed corrections intentionally restate affected historical reports. Existing items receive a baseline revision from their current stored values during migration. The existing inventory edit dialog provides a read-only History view.
+Inventory purchase date, cost, and current sale-date corrections require explicit confirmation. The original purchase and sale values remain immutable in revision and event history, and confirmed corrections intentionally restate affected historical reports. Existing items receive a baseline revision from their current stored values during migration. The existing inventory edit dialog provides a read-only full History view.
 
 Inventory entries can be archived from the existing edit dialog. Archival removes the item from active inventory and reports while preserving the item, event history, purchase revisions, and audit record. Sales and expenses use the same single-modal edit workflow; destructive confirmations remain inline rather than opening a second confirmation modal.
 

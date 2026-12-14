@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from enum import StrEnum
 from uuid import UUID, uuid4
@@ -97,7 +97,7 @@ class InventoryPurchaseRevision(Base):
     purchase_date: Mapped[date] = mapped_column(Date, index=True)
     purchase_price_paise: Mapped[int] = mapped_column(Integer)
     reason: Mapped[str] = mapped_column(String(255))
-    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), server_default=func.now(), index=True)
     created_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     item: Mapped[InventoryItem] = relationship(back_populates="purchase_revisions")
 
@@ -114,7 +114,7 @@ class InventoryEvent(Base):
     event_date: Mapped[date] = mapped_column(Date, index=True)
     reference_event_id: Mapped[UUID | None] = mapped_column(ForeignKey("inventory_events.id"), nullable=True)
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), server_default=func.now())
     item: Mapped[InventoryItem] = relationship(back_populates="events", foreign_keys=[inventory_item_id])
 
 
