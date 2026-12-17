@@ -76,3 +76,9 @@ Build metadata is not shown in the primary UI. An authenticated, unlinked diagno
 Archived inventory uses the existing quiet filter and History modal pattern; Restore is the only state-changing action and is confirmed inline.
 Use the existing Status control for Archived rather than adding a second View selector; sold records have no Archive action. Sold-only date range fields filter effective sale dates and are cleared when leaving Sold.
 
+
+## PWA release and recovery behavior
+
+Service workers use a cache unique to each built release and complete the full asset download before activation. A failed download is discarded while the active cache remains available. Once a replacement activates, it claims open clients and removes older release caches and the legacy `fashion-hub-static-v1` cache. Navigations, including `/dashboard`, use the verified active app shell offline. Financial API requests are network-only.
+
+Automatic update checks run at launch and once on foreground resume. The worker activates a fully installed update automatically, and one controller-change handler reloads the page. Startup script failures and app-level import/render errors receive one automatic recovery reload per session. A repeated failure presents a Retry action. Update failures remain invisible to the user and use the existing authenticated diagnostic event endpoint.

@@ -69,3 +69,9 @@ Modal dialogs use the top-right X as their only dismissal control; never add a r
 
 Inventory View offers Active and Archived. Archived items open directly in read-only History; Restore is confirmed inline and returns the item to active inventory and reports.
 Inventory uses one Status selector with In stock, All, Sold, and Archived options. Sold records cannot be archived.
+
+### PWA loading and offline recovery
+
+An installed release opens its cached app shell for direct navigations, including `/dashboard`, even without a connection. The offline warning explains that financial data and writes need connectivity. App updates download into a separate release cache and become active only when complete, preserving the previous app if an install is interrupted. When the new worker activates, it removes prior release caches, including the existing shared cache. The app checks on launch and once on foreground return, applies ready updates automatically, and reloads once on controller change.
+
+If startup scripts or a lazy page fail, show a clear recovery screen. Attempt one automatic reload for a likely update-related loading failure per session. If that attempt does not resolve the issue, show Retry and avoid another automatic loop. Update failure reporting remains silent and excludes financial and form data.

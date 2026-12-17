@@ -297,6 +297,7 @@ function Protected() {
 }
 export function App() {
   return (
+    <AppErrorBoundary>
     <>
       <Toaster position="top-center" richColors />
       <Routes>
@@ -304,5 +305,17 @@ export function App() {
         <Route path="/*" element={<Protected />} />
       </Routes>
     </>
+    </AppErrorBoundary>
   );
+}
+
+class AppErrorBoundary extends React.Component<{ children: React.ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch(error: Error) {
+    window.dispatchEvent(new CustomEvent("app:render-error", { detail: error }));
+    const key = "fashion-hub-load-recovery";
+    if (sessionStorage.getItem(key) !== "1") { sessionStorage.setItem(key, "1"); window.location.reload(); }
+  }
+  render() { return this.state.failed ? <main className="auth-page"><section className="card auth-card"><h1>Could not open the app</h1><p className="muted">The app files could not be loaded. Check your connection and try again.</p><button className="primary" onClick={() => { sessionStorage.removeItem("fashion-hub-load-recovery"); window.location.reload(); }}>Retry</button></section></main> : this.props.children; }
 }

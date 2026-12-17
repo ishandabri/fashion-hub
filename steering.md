@@ -53,3 +53,5 @@ Inventory cards show only the current sale date for sold items. History is oldes
 - No Redis, Celery, PostgreSQL, external authentication service, microservices, or paid dependency.
 - No complex offline synchronization.
 
+| PWA release cache | Each worker fully downloads its immutable release asset set before activation; failed installs preserve the current release. Navigations use that release's cached app shell, APIs are network-only, and old caches are removed after activation, including `fashion-hub-static-v1`. |
+| PWA recovery | One controller-change reload follows automatic activation. Startup and render/import failures get one automatic reload per session, then a visible Retry action. Silent authenticated update-failure logging keeps the existing event types. |

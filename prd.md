@@ -127,3 +127,9 @@ The product is complete only when daily sales take seconds, inventory and events
 - Inventory Status includes Archived; sold items cannot be archived.
 - Inventory cards show only the current sale date for sold items. Inventory History is oldest recorded first and includes archive and restore actions with recorded timestamps.
 
+
+### PWA updates and recovery
+
+Each frontend release is precached in a release-specific cache. A worker activates only after every precache asset downloads successfully, so failed or interrupted installs leave the active worker and its assets in place. The new worker claims clients only after readiness, then removes obsolete app caches, including the legacy `fashion-hub-static-v1` cache. Navigations are served from the active release's cached app shell, including direct routes such as `/dashboard` while offline. Financial API requests remain network-only and writes remain unavailable offline.
+
+The app checks for updates on launch and once when a suspended app returns to the foreground. A fully installed update activates automatically and a single controller-change handler reloads clients. Update registration, check, and activation failures continue to be reported silently through the authenticated client-events endpoint using its existing event types and sanitized messages. Initial script, lazy import, and rendering failures show a startup fallback. A likely app-file loading failure triggers at most one automatic reload per session. If it persists, the fallback offers Retry without looping.
