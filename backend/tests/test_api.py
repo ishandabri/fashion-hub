@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.db import SessionLocal
 from app.main import app
-from app.models import InventoryItem, LoginAttempt, SessionRecord
+from app.models import EventType, InventoryEvent, InventoryItem, LoginAttempt, SessionRecord
 
 
 def login(client: TestClient) -> None:
@@ -346,6 +346,37 @@ def test_sold_inventory_history_and_corrections_use_effective_sale_date():
         corrected = client.patch(f"/api/v1/inventory/{created['id']}", json={"item_code": "SALE-HISTORY-002", "purchase_date": "2026-09-02", "purchase_price_paise": 12000, "sale_date": "2026-10-10", "expected_version": updated.json()["version"], "confirm_historical_correction": True})
         assert corrected.status_code == 200
         assert client.get("/api/v1/reports/dashboard?month=2026-10").json()["cogs_paise"] == 12000
+
+
+def test_sold_inventory_uses_latest_sale_and_paginates_by_effective_date():
+    with TestClient(app) as client:
+        login(client)
+        created_items = []
+        for index in range(27):
+            purchase_date = (date(2026, 10, 1) - timedelta(days=index)).isoformat()
+            item = client.post("/api/v1/inventory", json={"item_code": f"SOLD-PAGE-{index:02d}", "purchase_date": purchase_date, "purchase_price_paise": 10000}).json()
+            sold_date = "2026-11-10" if index in (1, 2) else (date(2026, 10, 1) + timedelta(days=index)).isoformat()
+            sold = client.post(f"/api/v1/inventory/{item['id']}/sell", json={"sold_date": sold_date, "expected_version": item["version"]}).json()
+            created_items.append((item, sold))
+
+        # Create a second sale for one item and leave a correction attached to its earlier sale.
+        item, sold = created_items[0]
+        reversed_item = client.post(f"/api/v1/inventory/{item['id']}/reverse-sale", json={"reversal_date": "2026-11-11", "reason": "Resale", "expected_version": sold["version"]}).json()
+        resold = client.post(f"/api/v1/inventory/{item['id']}/sell", json={"sold_date": "2026-11-20", "expected_version": reversed_item["version"]}).json()
+        with SessionLocal() as db:
+            old_sale = db.query(InventoryEvent).filter_by(inventory_item_id=UUID(item["id"]), event_type=EventType.SOLD).order_by(InventoryEvent.created_at, InventoryEvent.id).first()
+            db.add(InventoryEvent(inventory_item_id=UUID(item["id"]), event_type=EventType.SALE_DATE_CORRECTION, event_date=date(2026, 12, 1), reference_event_id=old_sale.id))
+            db.commit()
+
+        assert client.get("/api/v1/inventory?status=SOLD&sold_from=2026-11-19").json()["items"][0]["sale_date"] == "2026-11-20"
+        assert client.get("/api/v1/inventory?status=SOLD&sold_from=2026-12-01").json()["items"] == []
+        first = client.get("/api/v1/inventory?status=SOLD&limit=25").json()
+        second = client.get(f"/api/v1/inventory?status=SOLD&limit=25&cursor={first['next_cursor']}").json()
+        all_rows = first["items"] + second["items"]
+        assert first["has_more"] is True and second["has_more"] is False and second["next_cursor"] is None
+        assert len(all_rows) == 27 and len({row["id"] for row in all_rows}) == 27
+        assert [(row["sale_date"], row["id"]) for row in all_rows] == sorted(((row["sale_date"], row["id"]) for row in all_rows), reverse=True)
+        assert next(row for row in all_rows if row["id"] == item["id"])["sale_date"] == "2026-11-20"
 
 
 def test_corrected_purchase_date_restates_stock_valuation_month():

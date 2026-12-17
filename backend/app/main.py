@@ -306,6 +306,36 @@ def _utc_timestamp(value: datetime) -> datetime:
     return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
 
 
+def _latest_sale_dates():
+    sales = (
+        select(
+            InventoryEvent.id.label("id"),
+            InventoryEvent.inventory_item_id.label("item_id"),
+            InventoryEvent.event_date.label("event_date"),
+            func.row_number().over(
+                partition_by=InventoryEvent.inventory_item_id,
+                order_by=(InventoryEvent.created_at.desc(), InventoryEvent.id.desc()),
+            ).label("position"),
+        )
+        .where(InventoryEvent.event_type == EventType.SOLD)
+        .cte("ranked_inventory_sales")
+    )
+    corrections = aliased(InventoryEvent)
+    ranked_corrections = (
+        select(
+            corrections.reference_event_id.label("sale_id"),
+            corrections.event_date.label("event_date"),
+            func.row_number().over(
+                partition_by=corrections.reference_event_id,
+                order_by=(corrections.created_at.desc(), corrections.id.desc()),
+            ).label("position"),
+        )
+        .where(corrections.event_type == EventType.SALE_DATE_CORRECTION)
+        .cte("ranked_sale_date_corrections")
+    )
+    return sales, ranked_corrections
+
+
 @app.get("/api/v1/sales/{sale_id}/history", response_model=AuditHistoryResponse)
 def sales_history(sale_id: UUID, db: Session = Depends(get_db), _user: User = Depends(current_user)):
     if not db.get(DailySale, sale_id):
@@ -344,29 +374,25 @@ def list_inventory(
     if normalized_search:
         query = query.where(InventoryItem.item_code_normalized.contains(normalized_search, autoescape=True))
     if status_filter == InventoryStatus.SOLD:
-        all_items = list(db.scalars(query).all())
-        decorated = []
-        for candidate in all_items:
-            sale = db.scalar(select(InventoryEvent).where(InventoryEvent.inventory_item_id == candidate.id, InventoryEvent.event_type == EventType.SOLD).order_by(InventoryEvent.created_at.desc()))
-            correction = db.scalar(select(InventoryEvent).where(InventoryEvent.reference_event_id == sale.id, InventoryEvent.event_type == EventType.SALE_DATE_CORRECTION).order_by(InventoryEvent.created_at.desc())) if sale else None
-            effective = correction.event_date if correction else (sale.event_date if sale else candidate.purchase_date)
-            if sold_from and effective < sold_from or sold_to and effective > sold_to:
-                continue
-            decorated.append((effective, candidate.id, candidate, sale, correction))
-        decorated.sort(key=lambda row: (row[0], row[1]), reverse=True)
+        latest_sale, latest_correction = _latest_sale_dates()
+        effective = func.coalesce(latest_correction.c.event_date, latest_sale.c.event_date, InventoryItem.purchase_date)
+        query = query.order_by(None).join(latest_sale, (latest_sale.c.item_id == InventoryItem.id) & (latest_sale.c.position == 1)).outerjoin(latest_correction, (latest_correction.c.sale_id == latest_sale.c.id) & (latest_correction.c.position == 1)).add_columns(effective.label("effective_date")).order_by(effective.desc(), InventoryItem.id.desc())
+        if sold_from: query = query.where(effective >= sold_from)
+        if sold_to: query = query.where(effective <= sold_to)
         if cursor:
             try:
                 decoded = json.loads(base64.urlsafe_b64decode(cursor.encode()).decode())
                 cursor_date = date.fromisoformat(decoded["sale_date"]); cursor_id = UUID(decoded["id"])
             except (ValueError, KeyError, TypeError, json.JSONDecodeError):
                 raise HTTPException(status_code=400, detail="Invalid inventory cursor")
-            decorated = [row for row in decorated if row[0] < cursor_date or (row[0] == cursor_date and row[1] < cursor_id)]
-        has_more = len(decorated) > limit
-        page = decorated[:limit]
+            query = query.where(or_(effective < cursor_date, (effective == cursor_date) & (InventoryItem.id < cursor_id)))
+        rows = db.execute(query.limit(limit + 1)).all()
+        has_more = len(rows) > limit
+        rows = rows[:limit]
         next_cursor = None
-        if has_more and page:
-            next_cursor = base64.urlsafe_b64encode(json.dumps({"sale_date": page[-1][0].isoformat(), "id": str(page[-1][1])}).encode()).decode()
-        result = [{**item.__dict__, "sale_date": effective, "age_days": None} for effective, _, item, _, _ in page]
+        if has_more and rows:
+            next_cursor = base64.urlsafe_b64encode(json.dumps({"sale_date": rows[-1].effective_date.isoformat(), "id": str(rows[-1].InventoryItem.id)}).encode()).decode()
+        result = [{**item.__dict__, "sale_date": effective_date, "age_days": None} for item, effective_date in rows]
         return InventoryPage(items=result, next_cursor=next_cursor, has_more=has_more)
     if cursor:
         try:
@@ -387,10 +413,13 @@ def list_inventory(
         last = items[-1]
         next_cursor = base64.urlsafe_b64encode(json.dumps({"purchase_date": last.purchase_date.isoformat(), "id": str(last.id)}).encode()).decode()
     result = []
+    item_ids = [item.id for item in items if item.current_status == InventoryStatus.SOLD]
+    sale_dates = {}
+    if item_ids:
+        latest_sale, latest_correction = _latest_sale_dates()
+        sale_dates = dict(db.execute(select(latest_sale.c.item_id, func.coalesce(latest_correction.c.event_date, latest_sale.c.event_date)).outerjoin(latest_correction, (latest_correction.c.sale_id == latest_sale.c.id) & (latest_correction.c.position == 1)).where(latest_sale.c.position == 1, latest_sale.c.item_id.in_(item_ids))).all())
     for item in items:
-        sale = db.scalar(select(InventoryEvent).where(InventoryEvent.inventory_item_id == item.id, InventoryEvent.event_type == EventType.SOLD).order_by(InventoryEvent.created_at.desc()))
-        correction = db.scalar(select(InventoryEvent).where(InventoryEvent.reference_event_id == sale.id, InventoryEvent.event_type == EventType.SALE_DATE_CORRECTION).order_by(InventoryEvent.created_at.desc())) if sale else None
-        result.append({**item.__dict__, "sale_date": (correction.event_date if correction else sale.event_date) if item.current_status == InventoryStatus.SOLD and sale else None, "age_days": (business_today() - item.purchase_date).days if item.current_status == InventoryStatus.IN_STOCK else None})
+        result.append({**item.__dict__, "sale_date": sale_dates.get(item.id), "age_days": (business_today() - item.purchase_date).days if item.current_status == InventoryStatus.IN_STOCK else None})
     return InventoryPage(items=result, next_cursor=next_cursor, has_more=has_more)
 
 
