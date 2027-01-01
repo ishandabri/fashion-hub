@@ -227,6 +227,10 @@ test("uses one reverse sale action for sold inventory", async ({ page }) => {
   const row = page.locator(".list-button").filter({ hasText: itemCode });
   await expect(row).toBeVisible();
   await row.getByRole("button", { name: "Mark sold" }).click();
+  await expect(row.getByRole("button", { name: "Confirm sale" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Reverse sale" })).toHaveCount(0);
+  await page.waitForTimeout(350);
+  await row.getByRole("button", { name: "Confirm sale" }).click();
   await page.getByLabel("Status").selectOption("SOLD");
   await expect(row).toBeVisible();
   await row.click();
@@ -235,6 +239,49 @@ test("uses one reverse sale action for sold inventory", async ({ page }) => {
   await page.getByRole("textbox", { name: /Reason/ }).fill("Customer requested reversal");
   await page.getByRole("button", { name: "Confirm reversal" }).click();
   await expect(page.getByText("Sale reversed; correct daily sales separately if needed")).toBeVisible();
+});
+
+test("cancels an unconfirmed inventory sale after five seconds", async ({ page }) => {
+  await page.getByRole("link", { name: "Inventory" }).click();
+  const itemCode = `EXPIRE-${Date.now()}`;
+  await page.getByRole("textbox", { name: "Item code" }).fill(itemCode);
+  await page.getByRole("textbox", { name: "Purchase price" }).fill("500");
+  await page.getByRole("button", { name: "Add item" }).click();
+  const row = page.locator(".list-button").filter({ hasText: itemCode });
+  await expect(row).toBeVisible();
+  await row.getByRole("button", { name: "Mark sold" }).click();
+  await expect(row.getByRole("button", { name: "Confirm sale" })).toBeVisible();
+  await expect(row.getByRole("button", { name: "Mark sold" })).toBeVisible({ timeout: 6000 });
+  await expect(row).toBeVisible();
+});
+
+test("tracks overlapping inventory sales and restores focus after failure", async ({ page }) => {
+  await page.getByRole("link", { name: "Inventory" }).click();
+  const codes = [`OVERLAP-A-${Date.now()}`, `OVERLAP-B-${Date.now()}`];
+  for (const itemCode of codes) {
+    await page.getByRole("textbox", { name: "Item code" }).fill(itemCode);
+    await page.getByRole("textbox", { name: "Purchase price" }).fill("500");
+    await page.getByRole("button", { name: "Add item" }).click();
+    await expect(page.locator(".list-button").filter({ hasText: itemCode })).toBeVisible();
+  }
+  const rows = codes.map((itemCode) => page.locator(".list-button").filter({ hasText: itemCode }));
+  const routes: Array<import("@playwright/test").Route> = [];
+  await page.route("**/api/v1/inventory/*/sell", async (route) => {
+    routes.push(route);
+  });
+  for (const row of rows) {
+    await row.getByRole("button", { name: "Mark sold" }).click();
+    await page.waitForTimeout(350);
+    await row.getByRole("button", { name: "Confirm sale" }).click();
+  }
+  await expect(rows[0].getByRole("button", { name: "Saving…" })).toBeVisible();
+  await expect(rows[1].getByRole("button", { name: "Saving…" })).toBeVisible();
+  expect(routes).toHaveLength(2);
+  await routes[1].fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ detail: "Sale conflict" }) });
+  await expect(rows[1].getByRole("button", { name: "Mark sold" })).toBeFocused();
+  await expect(rows[0].getByRole("button", { name: "Saving…" })).toBeVisible();
+  await routes[0].fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ detail: "Sale conflict" }) });
+  await expect(rows[0].getByRole("button", { name: "Mark sold" })).toBeEnabled();
 });
 
 test("supports rapid inventory entry from the keyboard", async ({ page }) => {

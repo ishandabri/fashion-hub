@@ -60,6 +60,12 @@ function Age({ days }: { days?: number | null }) {
 }
 
 export function InventoryPage({ online }: { online: boolean }) {
+  const [confirmingSales, setConfirmingSales] = useState<Record<string, number>>({});
+  const [pendingSales, setPendingSales] = useState<string[]>([]);
+  const [failedSaleFocus, setFailedSaleFocus] = useState<string | null>(null);
+  const saleClickTimes = useRef<Record<string, number>>({});
+  const saleButtons = useRef<Record<string, HTMLButtonElement | null>>({});
+  const searchRef = useRef<HTMLInputElement>(null);
   const [code, setCode] = useState("");
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
@@ -84,6 +90,23 @@ export function InventoryPage({ online }: { online: boolean }) {
     const t = window.setTimeout(() => setSearch(searchInput.trim()), 250);
     return () => window.clearTimeout(t);
   }, [searchInput]);
+  useEffect(() => {
+    setConfirmingSales({});
+  }, [searchInput, status, soldFrom, soldTo, online]);
+  useEffect(() => {
+    if (!Object.keys(confirmingSales).length) return;
+    const interval = window.setInterval(() => {
+      const now = Date.now();
+      setConfirmingSales((current) => Object.fromEntries(Object.entries(current).filter(([, started]) => now - started < 5000)));
+    }, 50);
+    return () => window.clearInterval(interval);
+  }, [confirmingSales]);
+  useEffect(() => {
+    if (failedSaleFocus && !pendingSales.includes(failedSaleFocus)) {
+      saleButtons.current[failedSaleFocus]?.focus();
+      setFailedSaleFocus(null);
+    }
+  }, [failedSaleFocus, pendingSales]);
   const inventory = useInfiniteQuery({
     queryKey: ["inventory", search, status, soldFrom, soldTo],
     initialPageParam: "",
@@ -192,6 +215,14 @@ export function InventoryPage({ online }: { online: boolean }) {
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       toast.success("Item marked sold");
     },
+    onError: (error) => {
+      qc.invalidateQueries({ queryKey: ["inventory"] });
+      toast.error((error as Error).message || "Could not mark item sold");
+    },
+    onSettled: (_data, error, item) => {
+      if (error) setFailedSaleFocus(item.id);
+      setPendingSales((current) => current.filter((id) => id !== item.id));
+    },
   });
   const change = useMutation({
     mutationFn: () =>
@@ -291,6 +322,7 @@ export function InventoryPage({ online }: { online: boolean }) {
         <label className="search-field">
           Search
           <input
+            ref={searchRef}
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
             placeholder="Item code"
@@ -344,14 +376,29 @@ export function InventoryPage({ online }: { online: boolean }) {
               <span className="row-end">
                 {status !== "ARCHIVED" && item.current_status === "IN_STOCK" ? (
                   <button
-                    className="secondary"
-                    disabled={!online}
+                    ref={(button) => { saleButtons.current[item.id] = button; }}
+                    className={`secondary${confirmingSales[item.id] ? " sale-confirming" : ""}`}
+                    disabled={!online || pendingSales.includes(item.id)}
                     onClick={(e) => {
                       e.stopPropagation();
-                      sell.mutate(item);
+                      const now = Date.now();
+                      const started = confirmingSales[item.id];
+                      if (!started) {
+                        setConfirmingSales((current) => ({ ...current, [item.id]: now }));
+                        saleClickTimes.current[item.id] = now;
+                      } else if (now - saleClickTimes.current[item.id] >= 300) {
+                        if (now - started >= 5000) {
+                          setConfirmingSales((current) => { const next = { ...current }; delete next[item.id]; return next; });
+                        } else {
+                          setConfirmingSales((current) => { const next = { ...current }; delete next[item.id]; return next; });
+                          setPendingSales((current) => [...current, item.id]);
+                          sell.mutate(item, { onSuccess: () => { if (status === "IN_STOCK") searchRef.current?.focus(); } });
+                        }
+                      }
                     }}
+                    onKeyDown={(e) => e.stopPropagation()}
                   >
-                    Mark sold
+                    {pendingSales.includes(item.id) ? "Saving…" : confirmingSales[item.id] ? <><span>Confirm sale</span><span className="sale-progress" style={{ width: `${Math.max(0, 100 - (Date.now() - confirmingSales[item.id]) / 50)}%` }} /></> : "Mark sold"}
                   </button>
                 ) : status === "ARCHIVED" ? (
                   <span className="badge">Archived</span>
